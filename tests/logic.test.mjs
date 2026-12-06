@@ -50,13 +50,30 @@ test('trendOf ignores old samples outside 3000 to 4200 s', () => {
 });
 
 test('trendOf picks the sample nearest 3600 s and accepts unsorted input', () => {
+	// The 3650 s sample is nearest and sits above the newest count, so the
+	// result is down. Either other candidate alone would give up.
 	const s = [
 		{ t: now, n: 1100 },
 		{ t: now - 4100, n: 500 },
-		{ t: now - 3650, n: 1000 },
+		{ t: now - 3650, n: 1200 },
 		{ t: now - 3100, n: 900 },
 	];
-	assert.equal(trendOf(s, now), 'up');
+	assert.equal(trendOf(s, now), 'down');
+});
+
+test('trendOf counts old samples at exactly 3000 s and 4200 s', () => {
+	assert.equal(trendOf([{ t: now - 3000, n: 1000 }, { t: now, n: 1100 }], now), 'up');
+	assert.equal(trendOf([{ t: now - 4200, n: 1000 }, { t: now, n: 1100 }], now), 'up');
+});
+
+test('trendOf ignores old samples at 2999 s and 4201 s', () => {
+	assert.equal(trendOf([{ t: now - 2999, n: 1000 }, { t: now, n: 1100 }], now), null);
+	assert.equal(trendOf([{ t: now - 4201, n: 1000 }, { t: now, n: 1100 }], now), null);
+});
+
+test('trendOf counts a change of exactly 1 percent', () => {
+	assert.equal(trendOf([{ t: now - 3600, n: 1000 }, { t: now, n: 1010 }], now), 'up');
+	assert.equal(trendOf([{ t: now - 3600, n: 1000 }, { t: now, n: 990 }], now), 'down');
 });
 
 test('trendOf handles empty, future and zero old values', () => {
