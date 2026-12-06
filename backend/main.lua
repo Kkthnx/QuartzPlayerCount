@@ -2,6 +2,7 @@ local millennium = require("millennium")
 local http = require("http")
 local json = require("json")
 local store = require("store")
+local logger = require("logger")
 
 local ENDPOINT = "https://api.steampowered.com/ISteamUserStats/GetNumberOfCurrentPlayers/v1/?appid="
 local TIMEOUT = 10
@@ -12,19 +13,43 @@ local state = store.new()
 local dirty = false
 local last_save = 0
 
+-- One log line per kind of trouble, not one per attempt. A save that works
+-- again re-arms the failure line.
+local logged_save_failure = false
+local logged_size_eviction = false
+
+local function log(level, message)
+    pcall(function() logger[level](logger, "[quartz-player-count] " .. message) end)
+end
+
 -- Writes the store through the host config. Called at most once per
--- SAVE_INTERVAL while running, and unconditionally on unload.
+-- SAVE_INTERVAL while running, and unconditionally on unload. Only runs when a
+-- new sample was added since the last good write.
 local function save(now, force)
     if not dirty then return end
     if not force and now - last_save < SAVE_INTERVAL then return end
+    -- The host rejects any one value over 256 KB, and apps that are not viewed
+    -- again never trim themselves, so age them out and cap the size first.
+    store.prune(state, now)
+    local dropped = store.fit(state)
+    if dropped > 0 and not logged_size_eviction then
+        logged_size_eviction = true
+        log("warn", string.format(
+            "saved history was over the size limit, dropped %d least recently viewed games", dropped))
+    end
     local ok, err = millennium.config.set(CONFIG_KEY, state)
+    -- Stamp the time either way so a broken config does not turn every fetch
+    -- into a write attempt.
+    last_save = now
     if ok then
         dirty = false
-        last_save = now
+        logged_save_failure = false
     else
-        -- Keep dirty so the next fetch tries again. Stamp the time so a broken
-        -- config does not turn every fetch into a write attempt.
-        last_save = now
+        -- Stay dirty so a later fetch tries again.
+        if not logged_save_failure then
+            logged_save_failure = true
+            log("error", "could not save history: " .. tostring(err))
+        end
         return err
     end
 end
@@ -62,8 +87,11 @@ local function fetch(app_id)
     if not count then return { error = perr, samples = samples_of(app_id) } end
 
     local now = os.time()
-    store.add(state, app_id, now, count)
-    dirty = true
+    local _, appended = store.add(state, app_id, now, count)
+    -- Overwriting the current 5 minute bucket is not worth a write of the whole
+    -- store. The last value of an unsaved bucket can be lost on a crash, and an
+    -- unload with nothing new appended skips the write too.
+    if appended then dirty = true end
     save(now, false)
     return { count = count, samples = samples_of(app_id) }
 end
@@ -78,15 +106,6 @@ function FetchPlayerCount(app_id)
     return { error = "backend error" }
 end
 
-function GetSamples(app_id)
-    local ok, result = pcall(function()
-        if not store.valid_app_id(app_id) then return { error = "invalid app id" } end
-        return { samples = samples_of(app_id) }
-    end)
-    if ok then return result end
-    return { error = "backend error" }
-end
-
 local function on_load()
     local ok, raw = pcall(millennium.config.get, CONFIG_KEY)
     if ok then
@@ -95,6 +114,8 @@ local function on_load()
         state = store.new()
     end
     dirty = false
+    logged_save_failure = false
+    logged_size_eviction = false
     last_save = os.time()
     millennium.ready()
 end

@@ -155,5 +155,75 @@ test("sanitize caps oversized stored data", function()
     assert(#st.apps["730"].samples <= 288)
 end)
 
+-- A small encoder for the fixed state shape, to check the size count against.
+local function encode(state)
+    local apps = {}
+    for key, e in pairs(state.apps) do
+        local ss = {}
+        for _, s in ipairs(e.samples) do ss[#ss + 1] = string.format('{"t":%d,"n":%d}', s.t, s.n) end
+        apps[#apps + 1] = string.format('"%s":{"seen":%d,"samples":[%s]}', key, e.seen, table.concat(ss, ","))
+    end
+    return string.format('{"seq":%d,"apps":{%s}}', state.seq, table.concat(apps, ","))
+end
+
+local function filled(app_count, per_app, t_end)
+    local s = store.new()
+    for id = 1, app_count do
+        for i = 0, per_app - 1 do
+            assert(store.add(s, id * 1000 + 7, t_end - (per_app - 1 - i) * 300, 1000 + i))
+        end
+    end
+    return s
+end
+
+test("add reports whether a new sample was appended", function()
+    local s = store.new()
+    local ok, appended = store.add(s, 730, T0, 1)
+    assert(ok and appended, "first sample is appended")
+    ok, appended = store.add(s, 730, T0 + 60, 2)
+    assert(ok and not appended, "same bucket is replaced")
+    ok, appended = store.add(s, 730, T0 + 300, 3)
+    assert(ok and appended, "next bucket is appended")
+    ok, appended = store.add(s, 730, T0 + 10, 4)
+    assert(ok and appended, "a clock jump back restarts the list")
+end)
+
+test("encoded_size matches the compact JSON length", function()
+    local s = filled(3, 20, T0)
+    eq(store.encoded_size(s), #encode(s))
+    eq(store.encoded_size(store.new()), #encode(store.new()))
+end)
+
+test("fit leaves a store under the bound untouched", function()
+    local s = filled(5, 50, T0)
+    local before = store.encoded_size(s)
+    eq(store.fit(s, before), 0)
+    eq(store.encoded_size(s), before)
+    for id = 1, 5 do assert(s.apps[string.format("%d", id * 1000 + 7)]) end
+end)
+
+test("fit drops least recently viewed apps first and keeps the newest", function()
+    local s = filled(10, 100, T0)
+    local one = store.encoded_size(filled(1, 100, T0))
+    local limit = one * 4
+    local dropped = store.fit(s, limit)
+    assert(dropped > 0 and dropped < 10, "some but not all dropped")
+    assert(store.encoded_size(s) <= limit, "now under the bound")
+    assert(s.apps["10007"], "most recent app kept")
+    assert(not s.apps["1007"], "oldest app dropped")
+    -- Viewing an old app makes it recent, so a later fit drops others first.
+    store.get(s, 7007)
+    store.fit(s, one * 2)
+    assert(s.apps["7007"], "a viewed app outlives untouched ones")
+end)
+
+test("a worst case store is brought under 200 KB", function()
+    local s = filled(50, 288, T0)
+    assert(store.encoded_size(s) > store.MAX_BYTES, "the fixture starts over the bound")
+    assert(store.fit(s) > 0)
+    assert(store.encoded_size(s) <= store.MAX_BYTES)
+    eq(store.encoded_size(s), #encode(s))
+end)
+
 print(string.format("%d passed, %d failed", passed, failed))
 os.exit(failed == 0 and 0 or 1)

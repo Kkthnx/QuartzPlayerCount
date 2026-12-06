@@ -12,6 +12,8 @@ M.BUCKET = 300      -- one sample per 5 minutes
 M.WINDOW = 86400    -- keep 24 hours
 M.MAX_SAMPLES = 288 -- WINDOW / BUCKET
 M.MAX_APPS = 50     -- most recently viewed apps
+-- The host refuses a single config value over 256 KB. Stay well under it.
+M.MAX_BYTES = 200 * 1024
 
 local floor = math.floor
 
@@ -72,7 +74,8 @@ local function trim(samples, now)
     end
 end
 
--- Records a count. Returns true, or nil and a reason.
+-- Records a count. Returns true and whether a new sample was appended, or nil
+-- and a reason.
 function M.add(state, app_id, t, n)
     if not M.valid_app_id(app_id) then return nil, "invalid app id" end
     if not valid_time(t) then return nil, "invalid time" end
@@ -94,14 +97,18 @@ function M.add(state, app_id, t, n)
         for i = #samples, 1, -1 do samples[i] = nil end
         last = nil
     end
+    -- Only a new bucket (or a restart after a clock jump) changes what is worth
+    -- writing. Overwriting the current bucket is not reported.
+    local appended = true
     if last and t - last.t < M.BUCKET then
         last.n = n
+        appended = false
     else
         samples[#samples + 1] = { t = t, n = n }
     end
     trim(samples, t)
     evict(state, key)
-    return true
+    return true, appended
 end
 
 -- Returns a copy of the samples for an app, oldest first. Viewing an app
@@ -126,6 +133,54 @@ function M.prune(state, now)
     end
     evict(state)
     return state
+end
+
+local function digits(n)
+    return #string.format("%d", n)
+end
+
+-- Size in bytes of the compact JSON the host stores for this state. The shape
+-- is fixed (see the top of this file), so it is counted directly. This keeps
+-- the store free of host modules.
+local function app_bytes(key, entry)
+    -- "key":{"seen":N,"samples":[ ... ]}
+    local n = #key + 3 + 8 + digits(entry.seen) + 12 + 2
+    for i, s in ipairs(entry.samples) do
+        -- {"t":T,"n":N}
+        n = n + 11 + digits(s.t) + digits(s.n) + (i > 1 and 1 or 0)
+    end
+    return n
+end
+
+function M.encoded_size(state)
+    -- {"seq":N,"apps":{ ... }}
+    local total = 18 + digits(state.seq)
+    local first = true
+    for key, entry in pairs(state.apps) do
+        total = total + app_bytes(key, entry) + (first and 0 or 1)
+        first = false
+    end
+    return total
+end
+
+-- Drops least recently viewed apps until the encoded store fits in max_bytes.
+-- Returns how many apps were dropped.
+function M.fit(state, max_bytes)
+    max_bytes = max_bytes or M.MAX_BYTES
+    local size = M.encoded_size(state)
+    if size <= max_bytes then return 0 end
+    local keys = {}
+    for k in pairs(state.apps) do keys[#keys + 1] = k end
+    table.sort(keys, function(a, b) return state.apps[a].seen < state.apps[b].seen end)
+    local dropped = 0
+    for _, k in ipairs(keys) do
+        if size <= max_bytes then break end
+        -- Each dropped app also removes its separating comma.
+        size = size - app_bytes(k, state.apps[k]) - 1
+        state.apps[k] = nil
+        dropped = dropped + 1
+    end
+    return dropped
 end
 
 -- Builds a clean state from stored data of unknown shape. Anything that does
