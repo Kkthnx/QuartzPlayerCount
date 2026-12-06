@@ -8,7 +8,7 @@ The count appears in the row of stats next to the Play button. When the count mo
 
 ## Install
 
-Quartz Player Count needs Millennium 3.6.3 or newer.
+Quartz Player Count is tested on Millennium 3.6.3.
 
 1. In the plugin folder run `npm install` and then `npm run build`. The built files are not kept in the repository.
 2. Copy the folder into `Steam/millennium/plugins` under the name `quartz-player-count`, or link it there. On Windows, `tools/link.ps1` makes a junction and assumes the default Steam path.
