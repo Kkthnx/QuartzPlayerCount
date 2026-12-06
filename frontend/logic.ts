@@ -65,3 +65,13 @@ export function formatCount(n: number, locale: string): string {
 		return new Intl.NumberFormat('en-US').format(n);
 	}
 }
+
+// The app id of a library game page route, or null for any other route and
+// for ids the plugin must not look up, such as non-Steam shortcuts.
+export function appIdFromPath(path: unknown): number | null {
+	if (typeof path !== 'string') return null;
+	const m = /^\/library\/app\/(\d{1,10})(?:\/|$)/.exec(path);
+	if (!m) return null;
+	const id = Number(m[1]);
+	return isValidAppId(id) ? id : null;
+}
