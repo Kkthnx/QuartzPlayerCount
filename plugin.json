@@ -1,0 +1,8 @@
+{
+  "name": "quartz-player-count",
+  "common_name": "Quartz Player Count",
+  "description": "Shows the live player count on a game's Steam page.",
+  "useBackend": true,
+  "backendType": "lua",
+  "version": "0.1.0"
+}

@@ -1,0 +1,16 @@
+{
+  "name": "quartz-player-count",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "millennium-ttc --build prod --no-update",
+    "test": "node --test tests/"
+  },
+  "devDependencies": {
+    "@steambrew/client": "^5.8.5",
+    "@steambrew/sdk": "1.1.2",
+    "@steambrew/ttc": "3.3.7",
+    "typescript": "5.9"
+  }
+}
