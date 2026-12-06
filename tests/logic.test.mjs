@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { isValidAppId, nextDelay, trendOf, peakOf, formatCount } from '../frontend/logic.ts';
+import { isValidAppId, nextDelay, trendOf, peakOf, formatCount, failureNote } from '../frontend/logic.ts';
 
 test('isValidAppId rejects out of range and non integers', () => {
 	for (const bad of [0, -1, 1.5, 2147483648, '730', null, undefined, NaN, Infinity, {}, true]) {
@@ -184,4 +184,12 @@ test('placePanel shifts in from the left edge and stays inside when it fits nowh
 	assert.equal(placePanel({ left: 0, top: 100, right: 40, bottom: 140 }, 256, 140, 1000, 800).left, 8);
 	const tall = placePanel({ left: 0, top: 50, right: 40, bottom: 90 }, 256, 760, 1000, 800);
 	assert.ok(tall.top >= 8 && tall.top + 760 <= 800 - 8 + 8);
+});
+
+test('failureNote says why and when, or that there is no count yet', () => {
+	const now = 10_000_000;
+	assert.equal(failureNote(1234, now - 5 * 60_000, now, 'en-US'), 'Could not update. Last count 1,234, 5 minutes ago');
+	assert.equal(failureNote(0, now - 2 * 3600_000, now, 'en-US'), 'Could not update. Last count 0, 2 hours ago');
+	assert.equal(failureNote(null, null, now, 'en-US'), 'Could not update. No count yet');
+	assert.equal(failureNote(5, null, now, 'en-US'), 'Could not update. No count yet');
 });

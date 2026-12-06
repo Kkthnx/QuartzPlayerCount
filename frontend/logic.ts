@@ -147,6 +147,13 @@ export function relativeTime(ageSeconds: number, locale: string): string {
 	return rtf.format(-value, unit);
 }
 
+// What a failed update means, in plain words, for the title and for screen
+// readers when the panel is off and nothing else says why the count is a dash.
+export function failureNote(count: number | null, lastGoodMs: number | null, nowMs: number, locale: string): string {
+	if (count === null || lastGoodMs === null) return 'Could not update. No count yet';
+	return `Could not update. Last count ${formatCount(count, locale)}, ${relativeTime((nowMs - lastGoodMs) / 1000, locale)}`;
+}
+
 export type Box = { left: number; top: number; right: number; bottom: number };
 
 // Top left corner for a panel of `w` by `h` next to `anchor`, inside a

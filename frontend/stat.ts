@@ -1,7 +1,7 @@
 // The stat element that sits in the play bar next to Play Time. One handle
 // owns one element, one style install and one observer.
 
-import { formatCount, isFresh, trendOf } from './logic';
+import { failureNote, formatCount, isFresh, trendOf } from './logic';
 import { createPanel, type PanelHandle } from './panel';
 import type { StatState } from './loop';
 import { DEFAULT_SETTINGS, type Settings } from './settings';
@@ -228,6 +228,21 @@ export function mountStat(
 					: '…',
 		);
 		const nodes: Node[] = [text];
+		// With the panel on, the panel says when the last good count arrived. With
+		// it off, a bare dash would hide that, so the same facts go into the title
+		// and into hidden text. Hidden text, not aria-label, because a plain div has
+		// no role that a screen reader reads a label from.
+		if (state.status === 'error' && !panel) {
+			const note = failureNote(state.count, state.lastGood, Date.now(), navigator.language);
+			root.title = note;
+			const dash = doc.createElement('span');
+			dash.setAttribute('aria-hidden', 'true');
+			dash.textContent = text.data;
+			const hidden = doc.createElement('span');
+			hidden.className = 'quartz-pc-sr';
+			hidden.textContent = note;
+			nodes.splice(0, 1, dash, hidden);
+		}
 		if (state.status === 'ok' && state.count !== null) {
 			const nowMs = Date.now();
 			const { intervalSeconds: interval, showArrow } = settings();
