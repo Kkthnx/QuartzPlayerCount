@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { createLoop } from '../frontend/loop.ts';
+import { createLoop, START_DELAY_MS } from '../frontend/loop.ts';
 
 // Fake clock and timers. advance() runs due timers in order and lets the
 // promises they start settle.
@@ -50,11 +50,11 @@ function harness({ interval = 60, hidden = false } = {}) {
 const ok = (n) => `{"count":${n},"samples":[{"n":${n},"t":1}]}`;
 const fail = '{"error":"http 503","samples":{}}';
 
-test('start fetches at once and then every interval', async () => {
+test('start fetches after a short delay and then every interval', async () => {
 	const h = harness();
 	h.env.responses.push(ok(5), ok(6));
 	h.loop.start(730);
-	await h.flush();
+	await h.advance(START_DELAY_MS);
 	assert.deepEqual(h.calls, [730]);
 	assert.equal(h.states.at(-1)[1].count, 5);
 	await h.advance(59_000);
@@ -67,7 +67,7 @@ test('start fetches at once and then every interval', async () => {
 test('the interval has a 30 second floor', async () => {
 	const h = harness({ interval: 5 });
 	h.loop.start(730);
-	await h.flush();
+	await h.advance(START_DELAY_MS);
 	await h.advance(29_000);
 	assert.equal(h.calls.length, 1);
 	await h.advance(1_000);
@@ -78,7 +78,7 @@ test('failures back off 60, 120, 300, 600 and then stay at 600, success resets',
 	const h = harness();
 	h.env.responses.push(fail, fail, fail, fail, fail, fail, ok(9));
 	h.loop.start(730);
-	await h.flush();
+	await h.advance(START_DELAY_MS);
 	const waits = [];
 	for (let i = 0; i < 5; i++) {
 		const before = h.calls.length;
@@ -105,7 +105,7 @@ test('a failure keeps the last good time and count, status error', async () => {
 	const h = harness();
 	h.env.responses.push(ok(12), fail);
 	h.loop.start(730);
-	await h.flush();
+	await h.advance(START_DELAY_MS);
 	const goodAt = h.states.at(-1)[1].lastGood;
 	await h.advance(60_000);
 	const s = h.states.at(-1)[1];
@@ -119,7 +119,7 @@ test('a rejected fetch counts as a failure and does not throw', async () => {
 	const h = harness();
 	h.env.responses.push(() => Promise.reject(new Error('boom')));
 	h.loop.start(730);
-	await h.flush();
+	await h.advance(START_DELAY_MS);
 	assert.equal(h.states.at(-1)[1].status, 'error');
 	assert.equal(h.states.at(-1)[1].error, 'boom');
 });
@@ -129,8 +129,9 @@ test('a late answer for an old game is dropped', async () => {
 	let release;
 	h.env.responses.push(() => new Promise((r) => (release = r)), ok(222));
 	h.loop.start(111);
+	await h.advance(START_DELAY_MS);
 	h.loop.start(222);
-	await h.flush();
+	await h.advance(START_DELAY_MS);
 	assert.equal(h.states.at(-1)[0], 222);
 	assert.equal(h.states.at(-1)[1].count, 222);
 	const seen = h.states.length;
@@ -144,9 +145,9 @@ test('starting a new game resets backoff and the old timer never fires', async (
 	const h = harness();
 	h.env.responses.push(fail, ok(3));
 	h.loop.start(1);
-	await h.flush();
+	await h.advance(START_DELAY_MS);
 	h.loop.start(2);
-	await h.flush();
+	await h.advance(START_DELAY_MS);
 	assert.equal(h.timers.size, 1);
 	await h.advance(61_000);
 	assert.deepEqual(h.calls, [1, 2, 2]);
@@ -157,6 +158,7 @@ test('stop clears the timer and drops an in flight answer', async () => {
 	let release;
 	h.env.responses.push(() => new Promise((r) => (release = r)));
 	h.loop.start(1);
+	await h.advance(START_DELAY_MS);
 	h.loop.stop();
 	release(ok(1));
 	await h.flush();
@@ -166,10 +168,31 @@ test('stop clears the timer and drops an in flight answer', async () => {
 	assert.equal(h.calls.length, 1);
 });
 
+test('flicking through games fetches only for the one the user stops on', async () => {
+	const h = harness();
+	for (let id = 1; id <= 10; id++) {
+		h.loop.start(id);
+		await h.advance(START_DELAY_MS - 100);
+	}
+	assert.equal(h.calls.length, 0, 'nothing fetched while the user keeps moving');
+	assert.equal(h.timers.size, 1, 'one pending start');
+	await h.advance(100);
+	assert.deepEqual(h.calls, [10]);
+});
+
+test('stop before the first fetch cancels it', async () => {
+	const h = harness();
+	h.loop.start(1);
+	h.loop.stop();
+	assert.equal(h.timers.size, 0);
+	await h.advance(START_DELAY_MS * 4);
+	assert.equal(h.calls.length, 0);
+});
+
 test('hidden pauses, shown resumes at once when the last try is old', async () => {
 	const h = harness();
 	h.loop.start(1);
-	await h.flush();
+	await h.advance(START_DELAY_MS);
 	h.env.hidden = true;
 	h.loop.setHidden(true);
 	assert.equal(h.timers.size, 0);
@@ -185,7 +208,7 @@ test('hidden pauses, shown resumes at once when the last try is old', async () =
 test('shown again soon after the last try waits out the remainder', async () => {
 	const h = harness();
 	h.loop.start(1);
-	await h.flush();
+	await h.advance(START_DELAY_MS);
 	h.env.hidden = true;
 	h.loop.setHidden(true);
 	await h.advance(20_000);
@@ -202,7 +225,7 @@ test('shown again soon after the last try waits out the remainder', async () => 
 test('starting while hidden fetches nothing until shown', async () => {
 	const h = harness({ hidden: true });
 	h.loop.start(1);
-	await h.flush();
+	await h.advance(START_DELAY_MS);
 	assert.equal(h.calls.length, 0);
 	h.env.hidden = false;
 	h.loop.setHidden(false);
@@ -213,7 +236,7 @@ test('starting while hidden fetches nothing until shown', async () => {
 test('a longer interval moves the waiting timer and keeps a single timer', async () => {
 	const h = harness();
 	h.loop.start(730);
-	await h.flush();
+	await h.advance(START_DELAY_MS);
 	await h.advance(20_000);
 	h.env.interval = 300;
 	h.loop.reschedule();
@@ -227,7 +250,7 @@ test('a longer interval moves the waiting timer and keeps a single timer', async
 test('a shorter interval fires when the new delay has already passed', async () => {
 	const h = harness({ interval: 300 });
 	h.loop.start(730);
-	await h.flush();
+	await h.advance(START_DELAY_MS);
 	await h.advance(100_000);
 	h.env.interval = 30;
 	h.loop.reschedule();
@@ -244,7 +267,7 @@ test('reschedule keeps the failure count and uses the new base', async () => {
 	const h = harness();
 	h.env.responses.push(fail, fail);
 	h.loop.start(730);
-	await h.flush();
+	await h.advance(START_DELAY_MS);
 	await h.advance(60_000); // second failure, next wait is 2 x base
 	assert.equal(h.calls.length, 2);
 	h.env.interval = 30;
@@ -260,7 +283,7 @@ test('reschedule while hidden, stopped or in flight does not create a timer', as
 	h.loop.reschedule();
 	assert.equal(h.timers.size, 0);
 	h.loop.start(730);
-	await h.flush();
+	await h.advance(START_DELAY_MS);
 	h.env.hidden = true;
 	h.loop.setHidden(true);
 	h.env.interval = 30;
@@ -276,7 +299,7 @@ test('the changed interval applies to the schedule after a fetch in flight', asy
 	let release;
 	h.env.responses.push(() => new Promise((r) => (release = r)));
 	h.loop.start(730);
-	await h.flush();
+	await h.advance(START_DELAY_MS);
 	h.env.interval = 120;
 	h.loop.reschedule();
 	assert.equal(h.timers.size, 0);

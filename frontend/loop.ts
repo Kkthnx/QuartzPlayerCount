@@ -27,6 +27,9 @@ export type LoopDeps = {
 };
 
 export const MIN_INTERVAL_SECONDS = 30;
+// The Lua host runs calls one after another, so every fetch from a game the
+// user only flicked past would make the page they stop on wait behind it.
+export const START_DELAY_MS = 300;
 
 export function createLoop(deps: LoopDeps) {
 	let gen = 0;
@@ -101,7 +104,7 @@ export function createLoop(deps: LoopDeps) {
 			lastAttempt = null;
 			state = blank();
 			deps.onState(id, state);
-			if (!deps.isHidden()) void tick(gen);
+			schedule(START_DELAY_MS, gen);
 		},
 		stop() {
 			gen++;
