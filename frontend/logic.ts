@@ -5,6 +5,8 @@ export type Sample = { t: number; n: number };
 
 const MAX_APP_ID = 2147483647;
 const BACKOFF_STEPS = [1, 2, 5, 10];
+// Retries never wait longer than this, unless the chosen interval is longer.
+const BACKOFF_CAP_SECONDS = 600;
 const DAY_SECONDS = 86400;
 const TREND_TARGET_AGE = 3600;
 const TREND_MIN_AGE = 3000;
@@ -18,7 +20,7 @@ export function isValidAppId(id: unknown): id is number {
 // Delay in seconds before the next try after `failures` failures in a row.
 export function nextDelay(failures: number, base: number): number {
 	const f = Number.isFinite(failures) ? Math.max(0, Math.floor(failures)) : 0;
-	return base * BACKOFF_STEPS[Math.min(f, BACKOFF_STEPS.length - 1)];
+	return Math.min(base * BACKOFF_STEPS[Math.min(f, BACKOFF_STEPS.length - 1)], Math.max(BACKOFF_CAP_SECONDS, base));
 }
 
 // Compares the newest sample with the one nearest one hour old. Samples may

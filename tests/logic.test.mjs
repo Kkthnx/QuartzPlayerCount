@@ -18,6 +18,13 @@ test('nextDelay steps 60, 120, 300, 600 and caps', () => {
 	assert.deepEqual([0, 1, 2, 3, 9].map((f) => nextDelay(f, 60)), [60, 120, 300, 600, 600]);
 });
 
+test('nextDelay caps at 600 s but never below the base', () => {
+	assert.deepEqual([0, 1, 2, 3, 9].map((f) => nextDelay(f, 120)), [120, 240, 600, 600, 600]);
+	assert.deepEqual([0, 1, 2, 3, 9].map((f) => nextDelay(f, 300)), [300, 600, 600, 600, 600]);
+	assert.deepEqual([0, 1, 2, 3, 9].map((f) => nextDelay(f, 30)), [30, 60, 150, 300, 300]);
+	assert.equal(nextDelay(5, 900), 900);
+});
+
 test('nextDelay treats bad failure counts as zero', () => {
 	assert.equal(nextDelay(-3, 60), 60);
 	assert.equal(nextDelay(NaN, 60), 60);

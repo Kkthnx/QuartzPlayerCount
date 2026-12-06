@@ -10,11 +10,12 @@ The count appears in the row of stats next to the Play button. When the count mo
 
 Quartz Player Count needs Millennium 3.6.3 or newer.
 
-1. Copy the Quartz Player Count folder into `Steam/millennium/plugins`, or link it there. On Windows, `tools/link.ps1` makes a junction.
-2. Open the Millennium settings in Steam, go to Plugins and enable Quartz Player Count.
-3. Steam reloads its interface when you enable the plugin.
+1. In the plugin folder run `npm install` and then `npm run build`. The built files are not kept in the repository.
+2. Copy the folder into `Steam/millennium/plugins` under the name `quartz-player-count`, or link it there. On Windows, `tools/link.ps1` makes a junction and assumes the default Steam path.
+3. Open the Millennium settings in Steam, go to Plugins and enable Quartz Player Count.
+4. Steam reloads its interface when you enable the plugin.
 
-It works with or without the Quartz skin. With the skin it takes the skin's colors, without it it falls back to Steam's own.
+It works with or without the Quartz skin. With the skin it takes the skin's colors. Without it the plugin uses default colors.
 
 ## Settings
 
@@ -24,15 +25,15 @@ Open the plugin's Configure page in the Millennium plugin list.
 - Show trend arrow turns the arrow on or off.
 - Show 24 hour panel turns the hover panel on or off.
 
-After a failed request the plugin waits longer before it tries again, up to 10 minutes. It pauses while the Steam window is hidden.
+After a failed request the plugin waits longer before it tries again, up to 10 minutes, or the refresh interval if that is longer. It pauses while the Steam window is hidden.
 
 ## Privacy
 
 The plugin only calls Steam's own public player count endpoint on `api.steampowered.com`. It needs no key and talks to no other site. It keeps the counts of the last 24 hours for each game on your computer, for the last 50 games you viewed, in the Millennium config. Nothing is sent anywhere else.
 
-## Building
+## Development
 
-Run `npm install`, then `npm run build`. `npm test` runs the frontend tests and `tests/lua/run.ps1` runs the backend tests.
+`npm test` runs the frontend tests and `tests/lua/run.ps1` runs the backend tests.
 
 ## License
 
