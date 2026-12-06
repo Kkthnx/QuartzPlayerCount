@@ -67,7 +67,7 @@ export function start(fetchRaw: (appId: number) => Promise<unknown>): () => void
 				h.destroy();
 				mounted.delete(row);
 				if (!stopped && currentApp === appId) scan(appId);
-			});
+			}, () => DEFAULT_INTERVAL_SECONDS);
 			mounted.set(row, h);
 			if (lastState) h.update(lastState);
 		}

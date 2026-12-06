@@ -103,3 +103,78 @@ test('formatCount falls back for a bad locale', () => {
 	assert.equal(formatCount(1234, 'not a locale!!'), '1,234');
 	assert.equal(formatCount(1234, ''), '1,234');
 });
+
+import { isFresh, windowSamples, sparklinePath, sparklinePoints, relativeTime } from '../frontend/logic.ts';
+
+test('isFresh allows two intervals and rejects older, null and future', () => {
+	assert.equal(isFresh(1_000_000, 1_000_000 + 120_000, 60), true);
+	assert.equal(isFresh(1_000_000, 1_000_000 + 120_001, 60), false);
+	assert.equal(isFresh(null, 5, 60), false);
+	assert.equal(isFresh(2_000, 1_000, 60), false);
+	assert.equal(isFresh(NaN, 1_000, 60), false);
+});
+
+test('windowSamples drops old and future samples and sorts', () => {
+	const t = 200000;
+	const s = [{ t: t - 100, n: 2 }, { t: t - 90000, n: 9 }, { t: t + 5, n: 7 }, { t: t - 500, n: 1 }];
+	assert.deepEqual(windowSamples(s, t).map((x) => x.n), [1, 2]);
+});
+
+test('sparklinePath is empty for 0 and 1 samples', () => {
+	assert.equal(sparklinePath([], 1000, 100, 20), '');
+	assert.equal(sparklinePath([{ t: 1000, n: 5 }], 1000, 100, 20), '');
+});
+
+test('sparklinePath for 2 samples maps the full 24 hour axis', () => {
+	const t = 200000;
+	const s = [{ t: t - 86400, n: 10 }, { t, n: 30 }];
+	assert.equal(sparklinePath(s, t, 100, 20, 2), 'M2 18L98 2');
+});
+
+test('sparklinePath puts a flat line mid height and a short history on the right', () => {
+	const t = 200000;
+	const pts = sparklinePoints([{ t: t - 600, n: 5 }, { t, n: 5 }], t, 100, 20, 2);
+	assert.equal(pts[0].y, 10);
+	assert.equal(pts[1].y, 10);
+	assert.ok(pts[0].x > 90 && pts[1].x === 98);
+});
+
+test('sparklinePath handles 288 samples inside the box', () => {
+	const t = 500000;
+	const s = [];
+	for (let i = 0; i < 288; i++) s.push({ t: t - (287 - i) * 300, n: 1000 + ((i * 37) % 200) });
+	const d = sparklinePath(s, t, 240, 56, 2);
+	assert.equal((d.match(/[ML]/g) ?? []).length, 288);
+	for (const p of sparklinePoints(s, t, 240, 56, 2)) {
+		assert.ok(p.x >= 2 && p.x <= 238 && p.y >= 2 && p.y <= 54);
+	}
+});
+
+test('relativeTime picks seconds, minutes and hours', () => {
+	assert.equal(relativeTime(0, 'en-US'), 'now');
+	assert.equal(relativeTime(4, 'en-US'), 'now');
+	assert.equal(relativeTime(12, 'en-US'), '12 seconds ago');
+	assert.equal(relativeTime(60, 'en-US'), '1 minute ago');
+	assert.equal(relativeTime(185, 'en-US'), '3 minutes ago');
+	assert.equal(relativeTime(7300, 'en-US'), '2 hours ago');
+	assert.equal(relativeTime(-5, 'en-US'), 'now');
+	assert.equal(relativeTime(NaN, 'en-US'), 'now');
+});
+
+import { placePanel } from '../frontend/logic.ts';
+
+test('placePanel goes below and centered when there is room', () => {
+	const p = placePanel({ left: 400, top: 100, right: 500, bottom: 148 }, 256, 140, 1000, 800);
+	assert.deepEqual(p, { left: 322, top: 156 });
+});
+
+test('placePanel flips above near the bottom and shifts in from the right edge', () => {
+	const p = placePanel({ left: 900, top: 700, right: 990, bottom: 748 }, 256, 140, 1000, 800);
+	assert.deepEqual(p, { left: 736, top: 552 });
+});
+
+test('placePanel shifts in from the left edge and stays inside when it fits nowhere', () => {
+	assert.equal(placePanel({ left: 0, top: 100, right: 40, bottom: 140 }, 256, 140, 1000, 800).left, 8);
+	const tall = placePanel({ left: 0, top: 50, right: 40, bottom: 90 }, 256, 760, 1000, 800);
+	assert.ok(tall.top >= 8 && tall.top + 760 <= 800 - 8 + 8);
+});

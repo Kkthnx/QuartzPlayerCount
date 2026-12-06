@@ -1,7 +1,8 @@
 // The stat element that sits in the play bar next to Play Time. One handle
 // owns one element, one style install and one observer.
 
-import { formatCount } from './logic';
+import { formatCount, isFresh, trendOf } from './logic';
+import { createPanel } from './panel';
 import type { StatState } from './loop';
 import { statClasses } from './steam';
 import { installStyles } from './styles';
@@ -37,17 +38,45 @@ function icon(doc: Document, cls: string): HTMLElement {
 	return wrap;
 }
 
-function timeText(ms: number): string {
-	try {
-		return new Date(ms).toLocaleTimeString(navigator.language, { hour: 'numeric', minute: '2-digit' });
-	} catch {
-		return new Date(ms).toLocaleTimeString();
+const CLOSE_GRACE_MS = 150;
+
+// The sticky copy of the play bar sits in the tab order at opacity 0 until
+// the page scrolls. A stat that cannot be seen must not be a tab stop.
+function isShown(el: Element): boolean {
+	const view = el.ownerDocument.defaultView;
+	if (!view) return true;
+	for (let n: Element | null = el; n && n !== el.ownerDocument.body; n = n.parentElement) {
+		const c = view.getComputedStyle(n);
+		if (c.opacity === '0' || c.visibility === 'hidden' || c.display === 'none') return false;
 	}
+	return true;
+}
+
+function arrow(doc: Document, trend: 'up' | 'down'): HTMLElement {
+	const span = doc.createElement('span');
+	span.className = 'quartz-pc-arrow';
+	span.setAttribute('data-trend', trend);
+	span.setAttribute('role', 'img');
+	span.setAttribute('aria-label', trend === 'up' ? 'Up from an hour ago' : 'Down from an hour ago');
+	const svg = doc.createElementNS(SVG_NS, 'svg');
+	svg.setAttribute('viewBox', '0 0 10 10');
+	svg.setAttribute('aria-hidden', 'true');
+	const path = doc.createElementNS(SVG_NS, 'path');
+	path.setAttribute('fill', 'currentColor');
+	path.setAttribute('d', trend === 'up' ? 'M5 1.5L9.5 8.5H0.5Z' : 'M5 8.5L0.5 1.5H9.5Z');
+	svg.appendChild(path);
+	span.appendChild(svg);
+	return span;
 }
 
 // onLost runs when the row is removed from its parent. The owner then destroys
 // this handle and looks for the replacement row.
-export function mountStat(row: Element, appId: number, onLost?: () => void): StatHandle {
+export function mountStat(
+	row: Element,
+	appId: number,
+	onLost?: () => void,
+	intervalSeconds: () => number = () => 60,
+): StatHandle {
 	const doc = row.ownerDocument;
 	const classes = statClasses();
 	if (!classes) return { update() {}, destroy() {} };
@@ -59,6 +88,9 @@ export function mountStat(row: Element, appId: number, onLost?: () => void): Sta
 	root.className = `${classes.GameStat} quartz-player-count-stat`;
 	root.setAttribute(MARK, String(appId));
 	root.setAttribute('data-state', 'loading');
+	root.setAttribute('role', 'button');
+	root.tabIndex = 0;
+	root.setAttribute('aria-expanded', 'false');
 
 	const right = doc.createElement('div');
 	right.className = classes.GameStatRight;
@@ -71,6 +103,60 @@ export function mountStat(row: Element, appId: number, onLost?: () => void): Sta
 	right.append(label, value);
 	root.append(icon(doc, classes.GameStatIcon), right);
 	row.appendChild(root);
+
+	const panel = createPanel(root, () => Date.now(), (open) => root.setAttribute('aria-expanded', String(open)));
+	root.setAttribute('aria-describedby', panel.id);
+	root.setAttribute('aria-controls', panel.id);
+	let closeTimer: ReturnType<typeof setTimeout> | null = null;
+	let staleTimer: ReturnType<typeof setTimeout> | null = null;
+	let lastState: StatState | null = null;
+
+	const cancelClose = () => {
+		if (closeTimer !== null) clearTimeout(closeTimer);
+		closeTimer = null;
+	};
+	const onFocus = () => {
+		if (!isShown(root)) {
+			root.tabIndex = -1;
+			root.blur();
+			return;
+		}
+		show();
+	};
+	const show = () => {
+		cancelClose();
+		if (destroyed || lastState === null) return;
+		panel.open();
+	};
+	const hide = () => {
+		cancelClose();
+		panel.close();
+	};
+	// A short grace lets the pointer cross the gap into the panel. Keyboard
+	// focus keeps it open until blur or Escape.
+	const leave = () => {
+		cancelClose();
+		closeTimer = setTimeout(() => {
+			closeTimer = null;
+			if (!root.matches(':focus-visible')) hide();
+		}, CLOSE_GRACE_MS);
+	};
+	const onKey = (e: KeyboardEvent) => {
+		// Escape is handled by the panel while it is open.
+		if (e.key === 'Enter' || e.key === ' ') {
+			e.preventDefault();
+			if (panel.isOpen()) hide();
+			else show();
+		}
+	};
+	const panelEl = doc.getElementById(panel.id);
+	root.addEventListener('mouseenter', show);
+	root.addEventListener('mouseleave', leave);
+	root.addEventListener('focus', onFocus);
+	root.addEventListener('blur', hide);
+	root.addEventListener('keydown', onKey);
+	panelEl?.addEventListener('mouseenter', cancelClose);
+	panelEl?.addEventListener('mouseleave', leave);
 
 	// Steam may re-render and drop the element, or replace the row. Both are
 	// child list changes, so the observer watches the row and the row's
@@ -87,27 +173,57 @@ export function mountStat(row: Element, appId: number, onLost?: () => void): Sta
 	observer.observe(row, { childList: true });
 	if (parent) observer.observe(parent, { childList: true });
 
+	// Sets the value text and the arrow. The arrow needs a fresh count, so a
+	// timer re-renders once the count turns stale and the arrow goes away.
+	function render(state: StatState) {
+		if (staleTimer !== null) clearTimeout(staleTimer);
+		staleTimer = null;
+		root.setAttribute('data-state', state.status);
+		root.removeAttribute('title');
+		root.tabIndex = isShown(root) ? 0 : -1;
+		const text = doc.createTextNode(
+			state.status === 'ok' && state.count !== null
+				? formatCount(state.count, navigator.language)
+				: state.status === 'error'
+					? '–'
+					: '…',
+		);
+		const nodes: Node[] = [text];
+		if (state.status === 'ok' && state.count !== null) {
+			const nowMs = Date.now();
+			const interval = intervalSeconds();
+			if (isFresh(state.lastGood, nowMs, interval)) {
+				const trend = trendOf(state.samples, nowMs / 1000);
+				if (trend) nodes.push(arrow(doc, trend));
+				const left = (state.lastGood as number) + 2 * interval * 1000 - nowMs;
+				staleTimer = setTimeout(() => {
+					staleTimer = null;
+					if (!destroyed && lastState) render(lastState);
+				}, left + 50);
+			}
+		}
+		value.replaceChildren(...nodes);
+	}
+
 	return {
 		update(state) {
 			if (destroyed) return;
-			root.setAttribute('data-state', state.status);
-			if (state.status === 'ok' && state.count !== null) {
-				value.textContent = formatCount(state.count, navigator.language);
-				root.removeAttribute('title');
-			} else if (state.status === 'error') {
-				value.textContent = '\u2013';
-				root.title =
-					state.lastGood !== null && state.count !== null
-						? `Last count ${formatCount(state.count, navigator.language)} at ${timeText(state.lastGood)}`
-						: 'Player count is not available right now.';
-			} else {
-				value.textContent = '\u2026';
-				root.removeAttribute('title');
-			}
+			lastState = state;
+			render(state);
+			panel.setState(state);
 		},
 		destroy() {
 			if (destroyed) return;
 			destroyed = true;
+			cancelClose();
+			if (staleTimer !== null) clearTimeout(staleTimer);
+			staleTimer = null;
+			panel.destroy();
+			root.removeEventListener('mouseenter', show);
+			root.removeEventListener('mouseleave', leave);
+			root.removeEventListener('focus', onFocus);
+			root.removeEventListener('blur', hide);
+			root.removeEventListener('keydown', onKey);
 			observer.disconnect();
 			root.remove();
 			// Another stat in the same document may still need the style.

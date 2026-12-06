@@ -75,3 +75,87 @@ export function appIdFromPath(path: unknown): number | null {
 	const id = Number(m[1]);
 	return isValidAppId(id) ? id : null;
 }
+
+// A count counts as live when it arrived within two refresh intervals. The
+// newest stored sample is not used for this because the backend keeps one
+// sample per five minutes and only updates its value in between.
+export function isFresh(lastGoodMs: number | null, nowMs: number, intervalSeconds: number): boolean {
+	if (lastGoodMs === null || !Number.isFinite(lastGoodMs) || !Number.isFinite(nowMs)) return false;
+	const age = nowMs - lastGoodMs;
+	return age >= 0 && age <= 2 * Math.max(1, intervalSeconds) * 1000;
+}
+
+// Samples inside the last 24 hours, oldest first. Anything dated after
+// `now` is ignored.
+export function windowSamples(samples: Sample[], now: number): Sample[] {
+	return samples
+		.filter((s) => now - s.t >= 0 && now - s.t <= DAY_SECONDS)
+		.sort((a, b) => a.t - b.t);
+}
+
+export type Point = { x: number; y: number };
+
+// Points for the 24 hour line. The x axis is always the full 24 hours with
+// "now" on the right, so a short history sits at the right edge instead of
+// being stretched. Fewer than two samples gives no points.
+export function sparklinePoints(samples: Sample[], now: number, width: number, height: number, pad = 2): Point[] {
+	const s = windowSamples(samples, now);
+	if (s.length < 2) return [];
+	let lo = Infinity;
+	let hi = -Infinity;
+	for (const p of s) {
+		if (p.n < lo) lo = p.n;
+		if (p.n > hi) hi = p.n;
+	}
+	const innerW = Math.max(0, width - pad * 2);
+	const innerH = Math.max(0, height - pad * 2);
+	const r1 = (v: number) => Math.round(v * 10) / 10;
+	return s.map((p) => ({
+		x: r1(pad + (1 - (now - p.t) / DAY_SECONDS) * innerW),
+		y: r1(hi === lo ? height / 2 : pad + (1 - (p.n - lo) / (hi - lo)) * innerH),
+	}));
+}
+
+export function sparklinePath(samples: Sample[], now: number, width: number, height: number, pad = 2): string {
+	return sparklinePoints(samples, now, width, height, pad)
+		.map((p, i) => `${i === 0 ? 'M' : 'L'}${p.x} ${p.y}`)
+		.join('');
+}
+
+// "now", "12 seconds ago", "3 minutes ago", "2 hours ago" in the given locale.
+export function relativeTime(ageSeconds: number, locale: string): string {
+	const age = Number.isFinite(ageSeconds) ? Math.max(0, Math.floor(ageSeconds)) : 0;
+	let value = 0;
+	let unit: Intl.RelativeTimeFormatUnit = 'second';
+	if (age >= 3600) {
+		value = Math.floor(age / 3600);
+		unit = 'hour';
+	} else if (age >= 60) {
+		value = Math.floor(age / 60);
+		unit = 'minute';
+	} else if (age >= 5) {
+		value = age;
+	}
+	let rtf: Intl.RelativeTimeFormat;
+	try {
+		rtf = new Intl.RelativeTimeFormat(locale, { numeric: 'auto' });
+	} catch {
+		rtf = new Intl.RelativeTimeFormat('en-US', { numeric: 'auto' });
+	}
+	return rtf.format(-value, unit);
+}
+
+export type Box = { left: number; top: number; right: number; bottom: number };
+
+// Top left corner for a panel of `w` by `h` next to `anchor`, inside a
+// `vw` by `vh` window. Below the anchor when it fits, above when it does not
+// and there is more room above, then clamped so no edge is crossed.
+export function placePanel(anchor: Box, w: number, h: number, vw: number, vh: number, gap = 8, margin = 8): { left: number; top: number } {
+	const below = anchor.bottom + gap;
+	let top = below;
+	if (below + h > vh - margin && anchor.top > vh - anchor.bottom) top = anchor.top - gap - h;
+	top = Math.max(margin, Math.min(top, vh - h - margin));
+	let left = (anchor.left + anchor.right) / 2 - w / 2;
+	left = Math.max(margin, Math.min(left, vw - w - margin));
+	return { left, top };
+}
