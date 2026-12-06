@@ -46,13 +46,7 @@ local function parse_count(body)
     return n
 end
 
-local function app_id_from(args)
-    if type(args) ~= "table" then return nil end
-    return args.appId
-end
-
-local function fetch(args)
-    local app_id = app_id_from(args)
+local function fetch(app_id)
     if not store.valid_app_id(app_id) then return { error = "invalid app id" } end
 
     local url = ENDPOINT .. string.format("%d", app_id)
@@ -74,18 +68,18 @@ local function fetch(args)
     return { count = count, samples = samples_of(app_id) }
 end
 
--- The host looks callable names up as globals and passes the frontend
--- arguments positionally, so the single table argument arrives as args.
+-- The host looks callable names up as globals and calls them with the VALUES
+-- of the frontend argument object, one positional argument each. The frontend
+-- sends {appId = 730}, so app_id arrives as the plain number 730.
 -- pcall keeps any fault inside the backend from crossing the boundary.
-function FetchPlayerCount(args)
-    local ok, result = pcall(fetch, args)
+function FetchPlayerCount(app_id)
+    local ok, result = pcall(fetch, app_id)
     if ok then return result end
     return { error = "backend error" }
 end
 
-function GetSamples(args)
+function GetSamples(app_id)
     local ok, result = pcall(function()
-        local app_id = app_id_from(args)
         if not store.valid_app_id(app_id) then return { error = "invalid app id" } end
         return { samples = samples_of(app_id) }
     end)
