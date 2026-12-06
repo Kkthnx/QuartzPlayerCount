@@ -45,11 +45,14 @@ function timeText(ms: number): string {
 	}
 }
 
-export function mountStat(row: Element, appId: number): StatHandle {
+// onLost runs when the row is removed from its parent. The owner then destroys
+// this handle and looks for the replacement row.
+export function mountStat(row: Element, appId: number, onLost?: () => void): StatHandle {
 	const doc = row.ownerDocument;
 	const classes = statClasses();
 	if (!classes) return { update() {}, destroy() {} };
 
+	let destroyed = false;
 	const removeStyles = installStyles(doc);
 
 	const root = doc.createElement('div');
@@ -69,21 +72,21 @@ export function mountStat(row: Element, appId: number): StatHandle {
 	root.append(icon(doc, classes.GameStatIcon), right);
 	row.appendChild(root);
 
-	// Steam may re-render the row and drop the element, or replace the row.
-	// One observer on the play bar around this row puts it back. Child list
-	// changes only, no attributes and no text.
-	let current: Element = row;
-	const scope: Element = row.closest('.' + classes.PlayBar) ?? row;
+	// Steam may re-render and drop the element, or replace the row. Both are
+	// child list changes, so the observer watches the row and the row's
+	// parent, one level each and nothing deeper.
 	const observer = new MutationObserver(() => {
-		let host: Element | null = current.isConnected ? current : null;
-		if (!host) host = scope.getElementsByClassName(classes.GameStatsSection)[0] ?? null;
-		if (!host) return;
-		current = host;
-		if (root.parentElement !== host) host.appendChild(root);
+		if (destroyed) return;
+		if (!row.isConnected || row.parentElement !== parent) {
+			onLost?.();
+			return;
+		}
+		if (root.parentElement !== row) row.appendChild(root);
 	});
-	observer.observe(scope, { childList: true, subtree: true });
+	const parent = row.parentElement;
+	observer.observe(row, { childList: true });
+	if (parent) observer.observe(parent, { childList: true });
 
-	let destroyed = false;
 	return {
 		update(state) {
 			if (destroyed) return;
@@ -94,8 +97,8 @@ export function mountStat(row: Element, appId: number): StatHandle {
 			} else if (state.status === 'error') {
 				value.textContent = '\u2013';
 				root.title =
-					state.lastGood !== null
-						? `Could not update. Last good count at ${timeText(state.lastGood)}.`
+					state.lastGood !== null && state.count !== null
+						? `Last count ${formatCount(state.count, navigator.language)} at ${timeText(state.lastGood)}`
 						: 'Player count is not available right now.';
 			} else {
 				value.textContent = '\u2026';

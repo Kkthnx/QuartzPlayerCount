@@ -2,31 +2,31 @@
 // start() returns a function that undoes everything it set up.
 
 import { createLoop, type StatState } from './loop';
-import { mainDocument, watchGamePage } from './page';
+import { watchGamePage } from './page';
 import { mountStat, type StatHandle } from './stat';
-import { findStatRows } from './steam';
+import { findPageContainer, findStatRows } from './steam';
 
 const DEFAULT_INTERVAL_SECONDS = 60;
-// Steam renders the play bar a moment after the route changes. For a short
-// window after each route change we look for new rows, then rely on the
-// row observer alone.
-const SETTLE_STEP_MS = 100;
-const SETTLE_STEPS = 30;
+// Only used when the library page container is not mounted yet, which is not
+// seen on a running client. Doubling wait, capped, stops on the next route change.
+const CONTAINER_RETRY_START_MS = 250;
+const CONTAINER_RETRY_CAP_MS = 5000;
 
 export function start(fetchRaw: (appId: number) => Promise<unknown>): () => void {
 	let stopped = false;
 	let currentApp: number | null = null;
 	let lastState: StatState | null = null;
+	let doc: Document | null = null;
 	const mounted = new Map<Element, StatHandle>();
-	let settle: ReturnType<typeof setTimeout> | null = null;
-	let visDoc: Document | null = null;
+	let discovery: MutationObserver | null = null;
+	let discoveryTimer: ReturnType<typeof setTimeout> | null = null;
 
 	const loop = createLoop({
 		fetchCount: fetchRaw,
 		now: () => Date.now(),
 		setTimer: (fn, ms) => setTimeout(fn, ms),
 		clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
-		isHidden: () => mainDocument()?.hidden ?? false,
+		isHidden: () => doc?.hidden ?? false,
 		intervalSeconds: () => DEFAULT_INTERVAL_SECONDS,
 		onState: (appId, state) => {
 			if (stopped || appId !== currentApp) return;
@@ -35,24 +35,25 @@ export function start(fetchRaw: (appId: number) => Promise<unknown>): () => void
 		},
 	});
 
-	const onVisibility = () => loop.setHidden(mainDocument()?.hidden ?? false);
+	const onVisibility = () => loop.setHidden(doc?.hidden ?? false);
 
-	function watchVisibility() {
-		const doc = mainDocument();
-		if (!doc || doc === visDoc) return;
-		visDoc?.removeEventListener('visibilitychange', onVisibility);
-		visDoc = doc;
-		doc.addEventListener('visibilitychange', onVisibility);
+	function stopDiscovery() {
+		discovery?.disconnect();
+		discovery = null;
+		if (discoveryTimer !== null) clearTimeout(discoveryTimer);
+		discoveryTimer = null;
 	}
 
 	function clearMounts() {
-		if (settle !== null) clearTimeout(settle);
-		settle = null;
+		stopDiscovery();
 		for (const h of mounted.values()) h.destroy();
 		mounted.clear();
 	}
 
-	function scan(doc: Document, appId: number) {
+	// Drops stats whose row has left the document and mounts into rows that
+	// have none yet.
+	function scan(appId: number) {
+		if (!doc) return;
 		for (const [row, h] of mounted) {
 			if (!row.isConnected) {
 				h.destroy();
@@ -61,33 +62,69 @@ export function start(fetchRaw: (appId: number) => Promise<unknown>): () => void
 		}
 		for (const row of findStatRows(doc)) {
 			if (mounted.has(row)) continue;
-			const h = mountStat(row, appId);
+			const h = mountStat(row, appId, () => {
+				if (mounted.get(row) !== h) return;
+				h.destroy();
+				mounted.delete(row);
+				if (!stopped && currentApp === appId) scan(appId);
+			});
 			mounted.set(row, h);
 			if (lastState) h.update(lastState);
 		}
 	}
 
-	function settleLoop(appId: number, step: number) {
-		settle = null;
-		if (stopped || appId !== currentApp) return;
-		const doc = mainDocument();
-		if (doc) scan(doc, appId);
-		if (step + 1 < SETTLE_STEPS) settle = setTimeout(() => settleLoop(appId, step + 1), SETTLE_STEP_MS);
-	}
-
-	const stopWatch = watchGamePage((appId) => {
-		if (stopped) return;
-		clearMounts();
-		currentApp = appId;
-		lastState = null;
-		watchVisibility();
-		if (appId === null) {
-			loop.stop();
+	// Finds the play bar rows for the current route. One MutationObserver,
+	// scoped to the game page container (the class key AppDetailsTransitionGroup,
+	// resolved at runtime), child list changes only. It stays connected for the
+	// lifetime of the route, because Steam can swap a row for a new one at any
+	// time during the page's life and the leaving page's rows disappear without
+	// any signal inside them. It is disconnected on route change, window change
+	// and unload.
+	function discover(appId: number, wait: number) {
+		discoveryTimer = null;
+		if (stopped || !doc || appId !== currentApp) return;
+		scan(appId);
+		const container = findPageContainer(doc);
+		if (!container) {
+			discoveryTimer = setTimeout(() => discover(appId, Math.min(wait * 2, CONTAINER_RETRY_CAP_MS)), wait);
 			return;
 		}
-		loop.start(appId);
-		settleLoop(appId, 0);
-	});
+		discovery?.disconnect();
+		discovery = new MutationObserver(() => {
+			if (stopped || appId !== currentApp) return stopDiscovery();
+			scan(appId);
+		});
+		discovery.observe(container, { childList: true, subtree: true });
+	}
+
+	function setDocument(next: Document | null) {
+		if (next === doc) return;
+		doc?.removeEventListener('visibilitychange', onVisibility);
+		clearMounts();
+		doc = next;
+		currentApp = null;
+		lastState = null;
+		loop.stop();
+		doc?.addEventListener('visibilitychange', onVisibility);
+	}
+
+	const stopWatch = watchGamePage(
+		(appId) => {
+			if (stopped) return;
+			clearMounts();
+			currentApp = appId;
+			lastState = null;
+			if (appId === null) {
+				loop.stop();
+				return;
+			}
+			loop.start(appId);
+			discover(appId, CONTAINER_RETRY_START_MS);
+		},
+		(next) => {
+			if (!stopped) setDocument(next);
+		},
+	);
 
 	return () => {
 		if (stopped) return;
@@ -95,7 +132,7 @@ export function start(fetchRaw: (appId: number) => Promise<unknown>): () => void
 		stopWatch();
 		loop.stop();
 		clearMounts();
-		visDoc?.removeEventListener('visibilitychange', onVisibility);
-		visDoc = null;
+		doc?.removeEventListener('visibilitychange', onVisibility);
+		doc = null;
 	};
 }

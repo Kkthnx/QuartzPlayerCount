@@ -2,7 +2,7 @@
 // client builds, so nothing here is hard coded. Keys are the stable names
 // from the play bar class module.
 
-import { findClassModule } from '@steambrew/client';
+import { classMapList, findClassModule } from '@steambrew/client';
 
 export type StatClasses = {
 	GameStatsSection: string;
@@ -43,4 +43,18 @@ export function findStatRows(doc: Document): Element[] {
 	const c = statClasses();
 	if (!c) return [];
 	return Array.from(doc.getElementsByClassName(c.GameStatsSection));
+}
+
+// The element that holds the game page content and survives route changes.
+// The same key maps to different hashes in different class modules, so the
+// module that matches this document is the one that finds an element. Null
+// when the library page is not mounted.
+export function findPageContainer(doc: Document): Element | null {
+	for (const m of classMapList as Array<Record<string, string>>) {
+		const hash = m.AppDetailsTransitionGroup;
+		if (!hash) continue;
+		const el = doc.getElementsByClassName(hash)[0];
+		if (el) return el;
+	}
+	return null;
 }

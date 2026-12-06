@@ -7,7 +7,11 @@ type Slot = { __quartzPlayerCountStop?: () => void };
 
 export default async function PluginMain() {
 	const g = window as unknown as Slot;
-	// A second load in the same context replaces the first one.
+	// Millennium 3.6.3 has no frontend unload hook. Enabling or disabling a
+	// plugin reloads Steam's shared JS context (Page.reload, reload_frontend
+	// defaults to true in set_plugins_enabled), which fires pagehide here and
+	// rebuilds the windows. pagehide is the teardown trigger. A second load in
+	// the same context replaces the first one.
 	g.__quartzPlayerCountStop?.();
 
 	const stop = start((appId) => fetchCount({ appId }));

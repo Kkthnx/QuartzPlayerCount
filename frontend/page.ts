@@ -1,27 +1,32 @@
-// Route detection. Steam's main window keeps its own history object, the same
-// one its router renders from. Listening to it tells us the moment the route
-// changes, so nothing has to scan or poll the page.
+// Host side of the route watch. Steam's main window keeps its own history
+// object, the same one its router renders from, so listening to it tells us
+// the moment the route changes. Window creation and destruction come from the
+// popup manager callbacks that Millennium's own window hook uses. When the
+// main window is closed and recreated those callbacks fire and the watch
+// re-attaches. Nothing scans or polls the page.
 
 import { Router } from '@steambrew/client';
-import { appIdFromPath } from './logic';
-
-type HistoryLike = {
-	location?: { pathname?: string };
-	listen?: (cb: (a: unknown, b?: unknown) => void) => () => void;
-};
+import { createPageWatch, type MainWindow } from './watch';
 
 type WindowInstance = {
 	BrowserWindow?: Window;
-	History?: HistoryLike;
+	History?: MainWindow['history'];
 	IsMainDesktopWindow?: () => boolean;
 };
 
+type PopupManager = {
+	AddPopupCreatedCallback?: (cb: () => void) => { Unregister?: () => void } | void;
+	AddPopupDestroyedCallback?: (cb: () => void) => { Unregister?: () => void } | void;
+};
+
 const MAIN_WINDOW_NAME = 'SP Desktop_uid0';
-const ATTACH_TRIES = 20;
-const ATTACH_WAIT_MS = 500;
+
+function instances(): WindowInstance[] {
+	return ((Router as unknown as { WindowStore?: { SteamUIWindows?: WindowInstance[] } }).WindowStore?.SteamUIWindows ?? []) as WindowInstance[];
+}
 
 function mainInstance(): WindowInstance | null {
-	const list = ((Router as unknown as { WindowStore?: { SteamUIWindows?: WindowInstance[] } }).WindowStore?.SteamUIWindows ?? []) as WindowInstance[];
+	const list = instances();
 	return (
 		list.find((w) => w?.BrowserWindow?.name === MAIN_WINDOW_NAME) ??
 		list.find((w) => typeof w?.IsMainDesktopWindow === 'function' && w.IsMainDesktopWindow()) ??
@@ -29,59 +34,41 @@ function mainInstance(): WindowInstance | null {
 	);
 }
 
-// The main window's document, or null while Steam has not created it.
-export function mainDocument(): Document | null {
-	return mainInstance()?.BrowserWindow?.document ?? null;
+// The live main window or null. A closed window or one without a document
+// does not count.
+function getMain(): MainWindow | null {
+	const inst = mainInstance();
+	const win = inst?.BrowserWindow;
+	if (!inst || !win || win.closed || !win.document || !inst.History) return null;
+	return { document: win.document, history: inst.History };
+}
+
+function subscribe(onSignal: () => void): () => void {
+	const pm = (window as unknown as { g_PopupManager?: PopupManager }).g_PopupManager;
+	if (!pm) return () => {};
+	let active = true;
+	const cb = () => {
+		if (active) onSignal();
+	};
+	// Each Add call returns a registration with Unregister.
+	const regs = [pm.AddPopupCreatedCallback?.(cb), pm.AddPopupDestroyedCallback?.(cb)];
+	return () => {
+		active = false;
+		for (const r of regs) r?.Unregister?.();
+	};
 }
 
 // Calls onApp with the game's app id whenever the main window moves onto a
-// game page, and with null when it moves anywhere else. Repeated reports of
-// the same value are dropped. The returned function removes the history
-// listener and cancels the attach retry.
-export function watchGamePage(onApp: (appId: number | null) => void): () => void {
-	let stopped = false;
-	let unlisten: (() => void) | null = null;
-	let retry: ReturnType<typeof setTimeout> | null = null;
-	let last: number | null | undefined;
-
-	const report = (path: unknown) => {
-		if (stopped) return;
-		const id = appIdFromPath(path);
-		if (id === last) return;
-		last = id;
-		onApp(id);
-	};
-
-	// history v4 passes (location, action), v5 passes ({location, action}).
-	const onChange = (a: unknown) => {
-		const o = a as { pathname?: string; location?: { pathname?: string } } | null;
-		report(o?.pathname ?? o?.location?.pathname);
-	};
-
-	const attach = (): boolean => {
-		const hist = mainInstance()?.History;
-		if (!hist || typeof hist.listen !== 'function') return false;
-		unlisten = hist.listen(onChange);
-		report(hist.location?.pathname);
-		return true;
-	};
-
-	// The plugin can load before the main window exists. A short bounded retry
-	// waits for it, then stops.
-	let tries = 0;
-	const tryAttach = () => {
-		retry = null;
-		if (stopped || attach()) return;
-		if (++tries < ATTACH_TRIES) retry = setTimeout(tryAttach, ATTACH_WAIT_MS);
-		else console.warn('[quartz-player-count] main window history not found, route watch is off');
-	};
-	tryAttach();
-
-	return () => {
-		stopped = true;
-		if (retry !== null) clearTimeout(retry);
-		retry = null;
-		if (unlisten) unlisten();
-		unlisten = null;
-	};
+// game page, and with null when it moves anywhere else or the window goes
+// away. onWindow gets the main document, or null, each time the window
+// changes. The returned function removes every listener and timer.
+export function watchGamePage(onApp: (appId: number | null) => void, onWindow: (doc: Document | null) => void): () => void {
+	return createPageWatch({
+		getMain,
+		subscribe,
+		setTimer: (fn, ms) => setTimeout(fn, ms),
+		clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
+		onWindow: (d) => onWindow(d as Document | null),
+		onApp,
+	});
 }
