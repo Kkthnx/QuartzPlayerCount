@@ -20,6 +20,9 @@ export function start(fetchRaw: (appId: number) => Promise<unknown>, settings: S
 	const mounted = new Map<Element, StatHandle>();
 	let discovery: MutationObserver | null = null;
 	let discoveryTimer: ReturnType<typeof setTimeout> | null = null;
+	// The retry below never gives up, so a missing container would go unseen.
+	// One warning per route says that the layout is not what was expected.
+	let warnedNoContainer = false;
 
 	const loop = createLoop({
 		fetchCount: fetchRaw,
@@ -94,6 +97,10 @@ export function start(fetchRaw: (appId: number) => Promise<unknown>, settings: S
 		scan(appId);
 		const container = findPageContainer(doc);
 		if (!container) {
+			if (wait >= CONTAINER_RETRY_CAP_MS && !warnedNoContainer) {
+				warnedNoContainer = true;
+				console.warn('[quartz-player-count] game page container not found, still retrying');
+			}
 			discoveryTimer = setTimeout(() => discover(appId, Math.min(wait * 2, CONTAINER_RETRY_CAP_MS)), wait);
 			return;
 		}
@@ -122,6 +129,7 @@ export function start(fetchRaw: (appId: number) => Promise<unknown>, settings: S
 			clearMounts();
 			currentApp = appId;
 			lastState = null;
+			warnedNoContainer = false;
 			if (appId === null) {
 				loop.stop();
 				return;
