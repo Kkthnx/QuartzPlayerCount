@@ -2,13 +2,16 @@
 // owns one element, one style install and one observer.
 
 import { formatCount, isFresh, trendOf } from './logic';
-import { createPanel } from './panel';
+import { createPanel, type PanelHandle } from './panel';
 import type { StatState } from './loop';
+import { DEFAULT_SETTINGS, type Settings } from './settings';
 import { statClasses } from './steam';
 import { installStyles } from './styles';
 
 export type StatHandle = {
 	update: (state: StatState) => void;
+	// Re-reads the settings and applies them to this stat at once.
+	refresh: () => void;
 	destroy: () => void;
 };
 
@@ -75,11 +78,11 @@ export function mountStat(
 	row: Element,
 	appId: number,
 	onLost?: () => void,
-	intervalSeconds: () => number = () => 60,
+	settings: () => Settings = () => DEFAULT_SETTINGS,
 ): StatHandle {
 	const doc = row.ownerDocument;
 	const classes = statClasses();
-	if (!classes) return { update() {}, destroy() {} };
+	if (!classes) return { update() {}, refresh() {}, destroy() {} };
 
 	let destroyed = false;
 	const removeStyles = installStyles(doc);
@@ -88,9 +91,6 @@ export function mountStat(
 	root.className = `${classes.GameStat} quartz-player-count-stat`;
 	root.setAttribute(MARK, String(appId));
 	root.setAttribute('data-state', 'loading');
-	root.setAttribute('role', 'button');
-	root.tabIndex = 0;
-	root.setAttribute('aria-expanded', 'false');
 
 	const right = doc.createElement('div');
 	right.className = classes.GameStatRight;
@@ -104,9 +104,9 @@ export function mountStat(
 	root.append(icon(doc, classes.GameStatIcon), right);
 	row.appendChild(root);
 
-	const panel = createPanel(root, () => Date.now(), (open) => root.setAttribute('aria-expanded', String(open)));
-	root.setAttribute('aria-describedby', panel.id);
-	root.setAttribute('aria-controls', panel.id);
+	// Exists only while the panel setting is on.
+	let panel: PanelHandle | null = null;
+	let panelEl: HTMLElement | null = null;
 	let closeTimer: ReturnType<typeof setTimeout> | null = null;
 	let staleTimer: ReturnType<typeof setTimeout> | null = null;
 	let lastState: StatState | null = null;
@@ -126,12 +126,12 @@ export function mountStat(
 	const show = () => {
 		cancelClose();
 		// Hover on the invisible copy must not open a panel anchored to it.
-		if (destroyed || lastState === null || !isShown(root)) return;
+		if (destroyed || !panel || lastState === null || !isShown(root)) return;
 		panel.open();
 	};
 	const hide = () => {
 		cancelClose();
-		panel.close();
+		panel?.close();
 	};
 	// A short grace lets the pointer cross the gap into the panel. Keyboard
 	// focus keeps it open until blur or Escape.
@@ -146,25 +146,56 @@ export function mountStat(
 		// Escape is handled by the panel while it is open.
 		if (e.key === 'Enter' || e.key === ' ') {
 			e.preventDefault();
-			if (panel.isOpen()) hide();
+			if (panel?.isOpen()) hide();
 			else show();
 		}
 	};
-	const panelEl = doc.getElementById(panel.id);
 	// Which copy is visible changes on scroll, with no event of its own. The
 	// tab order is settled right before a Tab press moves focus, so it is
 	// always current without polling.
 	const onDocKey = (e: KeyboardEvent) => {
 		if (e.key === 'Tab') root.tabIndex = isShown(root) ? 0 : -1;
 	};
-	doc.addEventListener('keydown', onDocKey, true);
-	root.addEventListener('mouseenter', show);
-	root.addEventListener('mouseleave', leave);
-	root.addEventListener('focus', onFocus);
-	root.addEventListener('blur', hide);
-	root.addEventListener('keydown', onKey);
-	panelEl?.addEventListener('mouseenter', cancelClose);
-	panelEl?.addEventListener('mouseleave', leave);
+	// Turns the interactive part on or off. Off leaves a plain stat with no
+	// role, no tab stop, no panel element and no listener that could open one.
+	function setPanelEnabled(on: boolean) {
+		if (destroyed || on === (panel !== null)) return;
+		if (on) {
+			const p = createPanel(root, () => Date.now(), (open) => root.setAttribute('aria-expanded', String(open)));
+			panel = p;
+			root.setAttribute('role', 'button');
+			root.setAttribute('aria-expanded', 'false');
+			root.setAttribute('aria-describedby', p.id);
+			root.setAttribute('aria-controls', p.id);
+			root.tabIndex = isShown(root) ? 0 : -1;
+			doc.addEventListener('keydown', onDocKey, true);
+			root.addEventListener('mouseenter', show);
+			root.addEventListener('mouseleave', leave);
+			root.addEventListener('focus', onFocus);
+			root.addEventListener('blur', hide);
+			root.addEventListener('keydown', onKey);
+			panelEl = doc.getElementById(p.id);
+			panelEl?.addEventListener('mouseenter', cancelClose);
+			panelEl?.addEventListener('mouseleave', leave);
+			if (lastState) p.setState(lastState);
+		} else {
+			const p = panel as PanelHandle;
+			cancelClose();
+			doc.removeEventListener('keydown', onDocKey, true);
+			root.removeEventListener('mouseenter', show);
+			root.removeEventListener('mouseleave', leave);
+			root.removeEventListener('focus', onFocus);
+			root.removeEventListener('blur', hide);
+			root.removeEventListener('keydown', onKey);
+			panelEl?.removeEventListener('mouseenter', cancelClose);
+			panelEl?.removeEventListener('mouseleave', leave);
+			panelEl = null;
+			panel = null;
+			if (root.matches(':focus')) root.blur();
+			p.destroy();
+			for (const a of ['role', 'tabindex', 'aria-expanded', 'aria-describedby', 'aria-controls']) root.removeAttribute(a);
+		}
+	}
 
 	// Steam may re-render and drop the element, or replace the row. Both are
 	// child list changes, so the observer watches the row and the row's
@@ -188,7 +219,7 @@ export function mountStat(
 		staleTimer = null;
 		root.setAttribute('data-state', state.status);
 		root.removeAttribute('title');
-		root.tabIndex = isShown(root) ? 0 : -1;
+		if (panel) root.tabIndex = isShown(root) ? 0 : -1;
 		const text = doc.createTextNode(
 			state.status === 'ok' && state.count !== null
 				? formatCount(state.count, navigator.language)
@@ -199,8 +230,8 @@ export function mountStat(
 		const nodes: Node[] = [text];
 		if (state.status === 'ok' && state.count !== null) {
 			const nowMs = Date.now();
-			const interval = intervalSeconds();
-			if (isFresh(state.lastGood, nowMs, interval)) {
+			const { intervalSeconds: interval, showArrow } = settings();
+			if (showArrow && isFresh(state.lastGood, nowMs, interval)) {
 				const trend = trendOf(state.samples, nowMs / 1000);
 				if (trend) nodes.push(arrow(doc, trend));
 				const left = (state.lastGood as number) + 2 * interval * 1000 - nowMs;
@@ -213,26 +244,29 @@ export function mountStat(
 		value.replaceChildren(...nodes);
 	}
 
+	setPanelEnabled(settings().showPanel);
+
 	return {
 		update(state) {
 			if (destroyed) return;
 			lastState = state;
 			render(state);
-			panel.setState(state);
+			panel?.setState(state);
+		},
+		refresh() {
+			if (destroyed) return;
+			setPanelEnabled(settings().showPanel);
+			// Draws again so the arrow switch and the freshness window follow the
+			// new settings, and the stale timer is set from the new interval.
+			if (lastState) render(lastState);
 		},
 		destroy() {
 			if (destroyed) return;
+			setPanelEnabled(false);
 			destroyed = true;
 			cancelClose();
 			if (staleTimer !== null) clearTimeout(staleTimer);
 			staleTimer = null;
-			panel.destroy();
-			doc.removeEventListener('keydown', onDocKey, true);
-			root.removeEventListener('mouseenter', show);
-			root.removeEventListener('mouseleave', leave);
-			root.removeEventListener('focus', onFocus);
-			root.removeEventListener('blur', hide);
-			root.removeEventListener('keydown', onKey);
 			observer.disconnect();
 			root.remove();
 			// Another stat in the same document may still need the style.

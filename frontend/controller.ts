@@ -3,16 +3,16 @@
 
 import { createLoop, type StatState } from './loop';
 import { watchGamePage } from './page';
+import type { SettingsSource } from './settings';
 import { mountStat, type StatHandle } from './stat';
 import { findPageContainer, findStatRows } from './steam';
 
-const DEFAULT_INTERVAL_SECONDS = 60;
 // Only used when the library page container is not mounted yet, which is not
 // seen on a running client. Doubling wait, capped, stops on the next route change.
 const CONTAINER_RETRY_START_MS = 250;
 const CONTAINER_RETRY_CAP_MS = 5000;
 
-export function start(fetchRaw: (appId: number) => Promise<unknown>): () => void {
+export function start(fetchRaw: (appId: number) => Promise<unknown>, settings: SettingsSource): () => void {
 	let stopped = false;
 	let currentApp: number | null = null;
 	let lastState: StatState | null = null;
@@ -27,12 +27,20 @@ export function start(fetchRaw: (appId: number) => Promise<unknown>): () => void
 		setTimer: (fn, ms) => setTimeout(fn, ms),
 		clearTimer: (h) => clearTimeout(h as ReturnType<typeof setTimeout>),
 		isHidden: () => doc?.hidden ?? false,
-		intervalSeconds: () => DEFAULT_INTERVAL_SECONDS,
+		intervalSeconds: () => settings.get().intervalSeconds,
 		onState: (appId, state) => {
 			if (stopped || appId !== currentApp) return;
 			lastState = state;
 			for (const h of mounted.values()) h.update(state);
 		},
+	});
+
+	// A changed interval moves the waiting timer. Every stat then applies the
+	// arrow and panel settings and the new freshness window.
+	const unsubscribeSettings = settings.subscribe((next, prev) => {
+		if (stopped) return;
+		if (next.intervalSeconds !== prev.intervalSeconds) loop.reschedule();
+		for (const h of mounted.values()) h.refresh();
 	});
 
 	const onVisibility = () => loop.setHidden(doc?.hidden ?? false);
@@ -67,7 +75,7 @@ export function start(fetchRaw: (appId: number) => Promise<unknown>): () => void
 				h.destroy();
 				mounted.delete(row);
 				if (!stopped && currentApp === appId) scan(appId);
-			}, () => DEFAULT_INTERVAL_SECONDS);
+			}, settings.get);
 			mounted.set(row, h);
 			if (lastState) h.update(lastState);
 		}
@@ -129,6 +137,7 @@ export function start(fetchRaw: (appId: number) => Promise<unknown>): () => void
 	return () => {
 		if (stopped) return;
 		stopped = true;
+		unsubscribeSettings();
 		stopWatch();
 		loop.stop();
 		clearMounts();

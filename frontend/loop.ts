@@ -109,6 +109,16 @@ export function createLoop(deps: LoopDeps) {
 			appId = null;
 			inflight = false;
 		},
+		// Called after the interval setting changes. Moves a waiting timer to the
+		// new delay, counted from the last attempt, so a shorter interval can fire
+		// at once and a longer one waits longer. There is never more than one
+		// timer. The failure count is kept, so a backoff in progress continues with
+		// the new base. A fetch in flight or a paused loop picks the new interval
+		// up by itself when it schedules next.
+		reschedule() {
+			if (appId === null || inflight || timer === null || lastAttempt === null) return;
+			schedule(Math.max(0, lastAttempt + delayMs() - deps.now()), gen);
+		},
 		// Pausing stops the timer. Resuming fetches at once when the last try is
 		// older than the current delay, otherwise waits out the remainder.
 		setHidden(hidden: boolean) {

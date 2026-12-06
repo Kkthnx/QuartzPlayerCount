@@ -13,6 +13,7 @@
   "devDependencies": {
     "@steambrew/client": "5.8.5",
     "@steambrew/ttc": "3.3.7",
+    "@types/react": "19.1.1",
     "typescript": "5.9.3"
   }
 }

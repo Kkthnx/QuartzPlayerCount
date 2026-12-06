@@ -10,7 +10,7 @@ function harness({ interval = 60, hidden = false } = {}) {
 	const timers = new Map();
 	const calls = [];
 	const states = [];
-	const env = { hidden, responses: [] };
+	const env = { hidden, responses: [], interval };
 	const loop = createLoop({
 		fetchCount: (id) => {
 			calls.push(id);
@@ -25,7 +25,7 @@ function harness({ interval = 60, hidden = false } = {}) {
 		},
 		clearTimer: (id) => timers.delete(id),
 		isHidden: () => env.hidden,
-		intervalSeconds: () => interval,
+		intervalSeconds: () => env.interval,
 		onState: (id, s) => states.push([id, s]),
 	});
 	const flush = async () => {
@@ -208,4 +208,83 @@ test('starting while hidden fetches nothing until shown', async () => {
 	h.loop.setHidden(false);
 	await h.flush();
 	assert.equal(h.calls.length, 1);
+});
+
+test('a longer interval moves the waiting timer and keeps a single timer', async () => {
+	const h = harness();
+	h.loop.start(730);
+	await h.flush();
+	await h.advance(20_000);
+	h.env.interval = 300;
+	h.loop.reschedule();
+	assert.equal(h.timers.size, 1);
+	await h.advance(279_000);
+	assert.equal(h.calls.length, 1);
+	await h.advance(1_000);
+	assert.equal(h.calls.length, 2);
+});
+
+test('a shorter interval fires when the new delay has already passed', async () => {
+	const h = harness({ interval: 300 });
+	h.loop.start(730);
+	await h.flush();
+	await h.advance(100_000);
+	h.env.interval = 30;
+	h.loop.reschedule();
+	assert.equal(h.timers.size, 1);
+	await h.advance(0);
+	assert.equal(h.calls.length, 2);
+	await h.advance(29_000);
+	assert.equal(h.calls.length, 2);
+	await h.advance(1_000);
+	assert.equal(h.calls.length, 3);
+});
+
+test('reschedule keeps the failure count and uses the new base', async () => {
+	const h = harness();
+	h.env.responses.push(fail, fail);
+	h.loop.start(730);
+	await h.flush();
+	await h.advance(60_000); // second failure, next wait is 2 x base
+	assert.equal(h.calls.length, 2);
+	h.env.interval = 30;
+	h.loop.reschedule();
+	await h.advance(59_000);
+	assert.equal(h.calls.length, 2);
+	await h.advance(1_000);
+	assert.equal(h.calls.length, 3);
+});
+
+test('reschedule while hidden, stopped or in flight does not create a timer', async () => {
+	const h = harness();
+	h.loop.reschedule();
+	assert.equal(h.timers.size, 0);
+	h.loop.start(730);
+	await h.flush();
+	h.env.hidden = true;
+	h.loop.setHidden(true);
+	h.env.interval = 30;
+	h.loop.reschedule();
+	assert.equal(h.timers.size, 0);
+	h.loop.stop();
+	h.loop.reschedule();
+	assert.equal(h.timers.size, 0);
+});
+
+test('the changed interval applies to the schedule after a fetch in flight', async () => {
+	const h = harness();
+	let release;
+	h.env.responses.push(() => new Promise((r) => (release = r)));
+	h.loop.start(730);
+	await h.flush();
+	h.env.interval = 120;
+	h.loop.reschedule();
+	assert.equal(h.timers.size, 0);
+	release(ok(3));
+	await h.flush();
+	assert.equal(h.timers.size, 1);
+	await h.advance(119_000);
+	assert.equal(h.calls.length, 1);
+	await h.advance(1_000);
+	assert.equal(h.calls.length, 2);
 });
