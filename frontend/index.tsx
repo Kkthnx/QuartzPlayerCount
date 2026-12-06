@@ -1,7 +1,8 @@
-import { callable, DropdownItem, pluginConfig, subscribePluginConfig, ToggleField } from '@steambrew/client';
+import { callable, DropdownItem, pluginConfig, ToggleField } from '@steambrew/client';
 import { useEffect, useState } from 'react';
+import { boot } from './boot';
 import { start } from './controller';
-import { createSettingsStore, INTERVAL_CHOICES, SETTINGS_KEY, type Settings } from './settings';
+import { createSettingsStore, INTERVAL_CHOICES, loadSettings, SETTINGS_KEY, type Settings } from './settings';
 
 const fetchCount = callable<[{ appId: number }], string>('FetchPlayerCount');
 
@@ -76,38 +77,29 @@ export default async function PluginMain() {
 	// defaults to true in set_plugins_enabled), which fires pagehide here and
 	// rebuilds the windows. pagehide is the teardown trigger. A second load in
 	// the same context replaces the first one.
-	g.__quartzPlayerCountStop?.();
-
-	// Changes made from another place, such as the backend, reach the store
-	// here. Other keys, like the stored samples, are ignored.
-	const unsubscribeConfig = subscribePluginConfig((key, value) => {
-		if (key === SETTINGS_KEY) settings.replace(value);
+	//
+	// There is no subscribePluginConfig here on purpose. The host parses the
+	// whole config for every subscriber each time the backend saves its samples
+	// (about 1.4 ms and 400 KB at the worst case, once a minute), and the page
+	// updates the store itself. Editing the config by hand applies on the next
+	// load.
+	await boot({
+		takePrevious: () => {
+			const prev = g.__quartzPlayerCountStop;
+			delete g.__quartzPlayerCountStop;
+			return prev;
+		},
+		setSlot: (t) => {
+			g.__quartzPlayerCountStop = t;
+		},
+		clearSlot: (t) => {
+			if (g.__quartzPlayerCountStop === t) delete g.__quartzPlayerCountStop;
+		},
+		addPageHide: (fn) => window.addEventListener('pagehide', fn),
+		removePageHide: (fn) => window.removeEventListener('pagehide', fn),
+		loadSettings: () => loadSettings(settings, () => pluginConfig.get(SETTINGS_KEY), LOAD_TIMEOUT_MS),
+		start: () => start((appId) => fetchCount({ appId }), settings),
 	});
-
-	// A missing or unreadable value means the defaults.
-	let timeout: ReturnType<typeof setTimeout> | undefined;
-	try {
-		const saved = await Promise.race([
-			pluginConfig.get(SETTINGS_KEY),
-			new Promise<undefined>((resolve) => {
-				timeout = setTimeout(() => resolve(undefined), LOAD_TIMEOUT_MS);
-			}),
-		]);
-		settings.replace(saved);
-	} catch (e) {
-		console.warn('[quartz-player-count] could not read settings, using defaults', e);
-	}
-	clearTimeout(timeout);
-
-	const stop = start((appId) => fetchCount({ appId }), settings);
-	const teardown = () => {
-		stop();
-		unsubscribeConfig();
-		window.removeEventListener('pagehide', teardown);
-		if (g.__quartzPlayerCountStop === teardown) delete g.__quartzPlayerCountStop;
-	};
-	g.__quartzPlayerCountStop = teardown;
-	window.addEventListener('pagehide', teardown);
 	console.log('[quartz-player-count] loaded');
 
 	// The build wrapper registers the page only when title, icon and content are all present.

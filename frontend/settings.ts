@@ -70,3 +70,22 @@ export function createSettingsStore(initial?: unknown): SettingsStore {
 		},
 	};
 }
+
+// Reads the saved value into the store. A missing value, a failed read or a
+// read slower than timeoutMs leaves the defaults in place. Never rejects.
+export async function loadSettings(store: SettingsStore, read: () => Promise<unknown>, timeoutMs: number): Promise<void> {
+	let timer: ReturnType<typeof setTimeout> | undefined;
+	try {
+		const saved = await Promise.race([
+			read(),
+			new Promise<undefined>((resolve) => {
+				timer = setTimeout(() => resolve(undefined), timeoutMs);
+			}),
+		]);
+		store.replace(saved);
+	} catch (e) {
+		console.warn('[quartz-player-count] could not read settings, using defaults', e);
+	} finally {
+		clearTimeout(timer);
+	}
+}
