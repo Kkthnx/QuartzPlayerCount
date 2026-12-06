@@ -34,7 +34,7 @@ test('boot installs teardown before the load and starts after it', async () => {
 	assert.equal(e.listeners.size, 1);
 	assert.equal(e.started, 0);
 	release();
-	await p;
+	assert.equal(await p, true);
 	assert.equal(e.started, 1);
 	e.slot();
 	assert.equal(e.stopped, 1);
@@ -48,7 +48,7 @@ test('pagehide during the load means start never runs', async () => {
 	const p = boot(e.deps);
 	[...e.listeners][0]();
 	release();
-	await p;
+	assert.equal(await p, false);
 	assert.equal(e.started, 0);
 	assert.equal(e.listeners.size, 0);
 	assert.equal(e.slot, undefined);
@@ -64,7 +64,7 @@ test('a second load during the load cancels the first', async () => {
 	e2.deps.clearSlot = e1.deps.clearSlot;
 	await boot(e2.deps);
 	r1();
-	await p1;
+	assert.equal(await p1, false);
 	assert.equal(e1.started, 0);
 	assert.equal(e2.started, 1);
 });

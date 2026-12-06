@@ -83,7 +83,7 @@ export default async function PluginMain() {
 	// (about 1.4 ms and 400 KB at the worst case, once a minute), and the page
 	// updates the store itself. Editing the config by hand applies on the next
 	// load.
-	await boot({
+	const started = await boot({
 		takePrevious: () => {
 			const prev = g.__quartzPlayerCountStop;
 			delete g.__quartzPlayerCountStop;
@@ -100,6 +100,8 @@ export default async function PluginMain() {
 		loadSettings: () => loadSettings(settings, () => pluginConfig.get(SETTINGS_KEY), LOAD_TIMEOUT_MS),
 		start: () => start((appId) => fetchCount({ appId }), settings),
 	});
+	// A cancelled load must not register a settings page that belongs to a dead instance.
+	if (!started) return undefined;
 	console.log('[quartz-player-count] loaded');
 
 	// The build wrapper registers the page only when title, icon and content are all present.

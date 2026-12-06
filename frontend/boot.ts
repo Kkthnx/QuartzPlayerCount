@@ -14,7 +14,9 @@ export type BootDeps = {
 	start: () => () => void;
 };
 
-export async function boot(d: BootDeps): Promise<void> {
+// Resolves true when start ran and false when a pagehide or a newer load
+// cancelled this one first, so the caller can skip its own registration.
+export async function boot(d: BootDeps): Promise<boolean> {
 	d.takePrevious()?.();
 	let cancelled = false;
 	let stop: (() => void) | null = null;
@@ -29,11 +31,12 @@ export async function boot(d: BootDeps): Promise<void> {
 	d.setSlot(teardown);
 	d.addPageHide(teardown);
 	await d.loadSettings();
-	if (cancelled) return;
+	if (cancelled) return false;
 	try {
 		stop = d.start();
 	} catch (e) {
 		teardown();
 		throw e;
 	}
+	return true;
 }
