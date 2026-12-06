@@ -125,7 +125,8 @@ export function mountStat(
 	};
 	const show = () => {
 		cancelClose();
-		if (destroyed || lastState === null) return;
+		// Hover on the invisible copy must not open a panel anchored to it.
+		if (destroyed || lastState === null || !isShown(root)) return;
 		panel.open();
 	};
 	const hide = () => {
@@ -150,6 +151,13 @@ export function mountStat(
 		}
 	};
 	const panelEl = doc.getElementById(panel.id);
+	// Which copy is visible changes on scroll, with no event of its own. The
+	// tab order is settled right before a Tab press moves focus, so it is
+	// always current without polling.
+	const onDocKey = (e: KeyboardEvent) => {
+		if (e.key === 'Tab') root.tabIndex = isShown(root) ? 0 : -1;
+	};
+	doc.addEventListener('keydown', onDocKey, true);
 	root.addEventListener('mouseenter', show);
 	root.addEventListener('mouseleave', leave);
 	root.addEventListener('focus', onFocus);
@@ -219,6 +227,7 @@ export function mountStat(
 			if (staleTimer !== null) clearTimeout(staleTimer);
 			staleTimer = null;
 			panel.destroy();
+			doc.removeEventListener('keydown', onDocKey, true);
 			root.removeEventListener('mouseenter', show);
 			root.removeEventListener('mouseleave', leave);
 			root.removeEventListener('focus', onFocus);
