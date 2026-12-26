@@ -1,6 +1,6 @@
 // The few rules the stat needs. Steam's own classes carry the layout, so this
 // colors the icon, the arrow and the failure state, and styles the panel.
-// Colors come from the skin's variables and fall back to Steam's own palette.
+// Colors are Steam's own palette.
 
 const STYLE_ID = 'quartz-player-count-style';
 
@@ -11,10 +11,10 @@ const CSS = `
 	height: 100%;
 }
 .quartz-player-count-stat .quartz-pc-icon {
-	color: var(--q-text-secondary, #acb2b8);
+	color: #acb2b8;
 }
 .quartz-player-count-stat[data-state="error"] .quartz-pc-value {
-	color: var(--q-text-secondary, #acb2b8);
+	color: #acb2b8;
 }
 .quartz-player-count-stat .quartz-pc-sr {
 	position: absolute;
@@ -31,7 +31,7 @@ const CSS = `
 	cursor: default;
 }
 .quartz-player-count-stat:focus-visible {
-	outline: 2px solid var(--q-focus-outer, #ffffff);
+	outline: 2px solid #ffffff;
 	outline-offset: 2px;
 	border-radius: 4px;
 }
@@ -48,10 +48,10 @@ const CSS = `
 	height: 100%;
 }
 .quartz-player-count-stat .quartz-pc-arrow[data-trend="up"] {
-	color: var(--q-success, #6ccb5f);
+	color: #6ccb5f;
 }
 .quartz-player-count-stat .quartz-pc-arrow[data-trend="down"] {
-	color: var(--q-caution, #e6a23c);
+	color: #e6a23c;
 }
 .quartz-pc-panel {
 	position: fixed;
@@ -62,12 +62,12 @@ const CSS = `
 	display: flex;
 	flex-direction: column;
 	gap: 6px;
-	background: var(--q-surface-raised, #2a3441);
-	color: var(--q-text-primary, #dcdedf);
-	border: 1px solid var(--q-stroke-subtle, #3d4854);
-	border-radius: var(--q-radius-overlay, 6px);
-	box-shadow: var(--q-shadow-overlay, 0 8px 16px rgba(0, 0, 0, 0.3));
-	font: 12px/1.35 var(--q-font-text, "Motiva Sans", Arial, sans-serif);
+	background: #2a3441;
+	color: #dcdedf;
+	border: 1px solid #3d4854;
+	border-radius: 6px;
+	box-shadow: 0 8px 16px rgba(0, 0, 0, 0.3);
+	font: 12px/1.35 "Motiva Sans", Arial, sans-serif;
 	opacity: 0;
 	transform: translateY(2px);
 }
@@ -80,10 +80,10 @@ const CSS = `
 	transition: opacity 100ms linear, transform 100ms linear;
 }
 .quartz-pc-panel-title {
-	color: var(--q-text-secondary, #acb2b8);
+	color: #acb2b8;
 }
 .quartz-pc-panel-chart {
-	color: var(--q-accent-text, #66c0f4);
+	color: #66c0f4;
 	min-height: 56px;
 }
 .quartz-pc-panel-chart svg {
@@ -95,7 +95,7 @@ const CSS = `
 	display: flex;
 	align-items: center;
 	min-height: 56px;
-	color: var(--q-text-secondary, #acb2b8);
+	color: #acb2b8;
 }
 .quartz-pc-panel-line {
 	font-weight: 600;
@@ -104,7 +104,7 @@ const CSS = `
 	display: none;
 }
 .quartz-pc-panel-note {
-	color: var(--q-text-secondary, #acb2b8);
+	color: #acb2b8;
 }
 .quartz-pc-panel-note[hidden] {
 	display: none;
