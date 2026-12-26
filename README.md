@@ -1,3 +1,5 @@
+<img src="assets/logo.svg" alt="Quartz Player Count logo" width="96" height="96">
+
 # Quartz Player Count
 
 A Millennium plugin that shows how many people are playing a game right now, on the game's page in your Steam library.
