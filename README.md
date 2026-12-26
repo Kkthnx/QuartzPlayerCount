@@ -12,25 +12,15 @@ The count appears in the row of stats next to the Play button. When the count mo
 
 Quartz Player Count is tested on Millennium 3.10.0.
 
-Open PowerShell and run this line. It downloads the latest release from this repository and puts it into the Millennium plugins folder.
-
-```powershell
-irm https://raw.githubusercontent.com/Kkthnx/QuartzPlayerCount/main/install.ps1 | iex
-```
-
-Restart Steam. Then open the Millennium settings, go to Plugins and enable Quartz Player Count.
-
-Run the same line again to update. Copies installed this way do not update by themselves. To remove it, run this one.
-
-```powershell
-& ([scriptblock]::Create((irm https://raw.githubusercontent.com/Kkthnx/QuartzPlayerCount/main/install.ps1))) -Uninstall
-```
-
-### By hand
-
-1. Download `quartz-player-count.zip` from the [latest release](https://github.com/Kkthnx/QuartzPlayerCount/releases/latest). The green Code button gives you the source instead.
+1. Download [quartz-player-count.zip](https://github.com/Kkthnx/QuartzPlayerCount/releases/latest/download/quartz-player-count.zip) from the latest release. The green Code button gives you the source instead.
 2. Unpack it into `Steam/millennium/plugins`, so that you get `plugins/quartz-player-count/plugin.json`.
 3. Restart Steam. Then open the Millennium settings, go to Plugins and enable Quartz Player Count.
+
+To update, delete the `quartz-player-count` folder and unpack the new release. To remove it, delete the folder and restart Steam.
+
+### With the script
+
+[install.ps1](https://github.com/Kkthnx/QuartzPlayerCount/releases/latest/download/install.ps1) does the same steps for you. Download it, right-click it and choose Run with PowerShell. Run it again to update. Copies installed from GitHub do not update by themselves.
 
 ## Settings
 
@@ -50,7 +40,7 @@ The plugin only calls Steam's own public player count endpoint on `api.steampowe
 
 Run `npm install` and `npm run build` first, because the built file is not kept in the repository. `tools/link.ps1` then links the folder into Millennium and assumes the default Steam path.
 
-`npm test` runs the frontend tests and `tests/lua/run.ps1` runs the backend tests. `sh tools/package.sh` packs `quartz-player-count.zip`. Pushing a tag such as `v0.1.0` does the same on GitHub and publishes the release.
+`npm test` runs the frontend tests and `tests/lua/run.ps1` runs the backend tests. `sh tools/package.sh` packs `quartz-player-count.zip`. Pushing a tag such as `v0.1.1` does the same on GitHub and publishes the release.
 
 ## License
 

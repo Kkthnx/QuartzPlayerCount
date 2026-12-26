@@ -23,6 +23,6 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: sh tools/package.sh
-      - run: gh release create "$GITHUB_REF_NAME" quartz-player-count.zip --verify-tag --title "Quartz Player Count ${GITHUB_REF_NAME#v}" --notes-from-tag
+      - run: gh release create "$GITHUB_REF_NAME" quartz-player-count.zip install.ps1 --verify-tag --title "Quartz Player Count ${GITHUB_REF_NAME#v}" --notes-from-tag
         env:
           GH_TOKEN: ${{ github.token }}
