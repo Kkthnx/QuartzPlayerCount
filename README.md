@@ -17,6 +17,8 @@ Quartz Player Count is tested on Millennium 3.10.0.
 3. Open the Millennium settings in Steam, go to Plugins and enable Quartz Player Count.
 4. Steam reloads its interface when you enable the plugin.
 
+It works with or without the Quartz skin. With the skin it takes the skin's colors. Without it the plugin uses default colors.
+
 ## Settings
 
 Open the plugin's Configure page in the Millennium plugin list.
@@ -37,4 +39,4 @@ The plugin only calls Steam's own public player count endpoint on `api.steampowe
 
 ## License
 
-MIT. See LICENSE.
+Free to use. All rights reserved. You may not sell Quartz Player Count, bundle it with something you sell, publish copies of it or reuse its code in another project without written permission. See LICENSE.
