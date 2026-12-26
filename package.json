@@ -8,7 +8,7 @@
   },
   "scripts": {
     "build": "millennium-ttc --build prod --no-update",
-    "test": "node --import ./tests/resolve-ts.mjs --test tests/"
+    "test": "node --import ./tests/resolve-ts.mjs --test"
   },
   "devDependencies": {
     "@steambrew/client": "5.8.5",

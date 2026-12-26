@@ -1,6 +1,8 @@
-# Runs the Lua tests with plain Lua 5.1 from the repo root.
+# Runs the Lua tests with Lua 5.1 or LuaJIT, whichever is installed.
 $ErrorActionPreference = 'Stop'
-$lua = 'C:/ProgramData/chocolatey/lib/lua51/tools/lua5.1.exe'
+$lua = Get-Command 'lua5.1', 'luajit', 'C:/ProgramData/chocolatey/lib/lua51/tools/lua5.1.exe' -ErrorAction SilentlyContinue |
+    Select-Object -First 1 -ExpandProperty Source
+if (-not $lua) { throw 'Lua 5.1 or LuaJIT was not found on the PATH.' }
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '../..')).Path
 Push-Location $repo
 try {
