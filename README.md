@@ -20,7 +20,13 @@ To update, delete the `quartz-player-count` folder and unpack the new release. T
 
 ### With the script
 
-[install.ps1](https://github.com/Kkthnx/QuartzPlayerCount/releases/latest/download/install.ps1) does the same steps for you. Download it, right-click it and choose Run with PowerShell. Run it again to update. Copies installed from GitHub do not update by themselves.
+[install.ps1](https://github.com/Kkthnx/QuartzPlayerCount/releases/latest/download/install.ps1) does the same steps for you. Download it, open PowerShell and run this.
+
+```powershell
+powershell -ExecutionPolicy Bypass -File "$HOME\Downloads\install.ps1"
+```
+
+Windows blocks downloaded scripts by default, and this allows just this one, for one run. Run it again to update, or add `-Uninstall` to remove it. Copies installed from GitHub do not update by themselves.
 
 ## Settings
 
