@@ -1,0 +1,28 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+      - name: Get the tag's own message
+        run: git fetch --tags --force
+      - name: Check that the tag matches plugin.json
+        run: test "$GITHUB_REF_NAME" = "v$(jq -r .version plugin.json)"
+      - run: npm ci
+      - run: npm test
+      - run: npm run build
+      - run: sh tools/package.sh
+      - run: gh release create "$GITHUB_REF_NAME" quartz-player-count.zip --verify-tag --title "Quartz Player Count ${GITHUB_REF_NAME#v}" --notes-from-tag
+        env:
+          GH_TOKEN: ${{ github.token }}

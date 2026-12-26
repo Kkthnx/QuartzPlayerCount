@@ -12,10 +12,25 @@ The count appears in the row of stats next to the Play button. When the count mo
 
 Quartz Player Count is tested on Millennium 3.10.0.
 
-1. In the plugin folder run `npm install` and then `npm run build`. The built files are not kept in the repository.
-2. Copy the folder into `Steam/millennium/plugins` under the name `quartz-player-count`, or link it there. On Windows, `tools/link.ps1` makes a junction and assumes the default Steam path.
-3. Open the Millennium settings in Steam, go to Plugins and enable Quartz Player Count.
-4. Steam reloads its interface when you enable the plugin.
+Open PowerShell and run this line. It downloads the latest release from this repository and puts it into the Millennium plugins folder.
+
+```powershell
+irm https://raw.githubusercontent.com/Kkthnx/QuartzPlayerCount/main/install.ps1 | iex
+```
+
+Restart Steam. Then open the Millennium settings, go to Plugins and enable Quartz Player Count.
+
+Run the same line again to update. Copies installed this way do not update by themselves. To remove it, run this one.
+
+```powershell
+& ([scriptblock]::Create((irm https://raw.githubusercontent.com/Kkthnx/QuartzPlayerCount/main/install.ps1))) -Uninstall
+```
+
+### By hand
+
+1. Download `quartz-player-count.zip` from the [latest release](https://github.com/Kkthnx/QuartzPlayerCount/releases/latest). The green Code button gives you the source instead.
+2. Unpack it into `Steam/millennium/plugins`, so that you get `plugins/quartz-player-count/plugin.json`.
+3. Restart Steam. Then open the Millennium settings, go to Plugins and enable Quartz Player Count.
 
 ## Settings
 
@@ -33,7 +48,9 @@ The plugin only calls Steam's own public player count endpoint on `api.steampowe
 
 ## Development
 
-`npm test` runs the frontend tests and `tests/lua/run.ps1` runs the backend tests.
+Run `npm install` and `npm run build` first, because the built file is not kept in the repository. `tools/link.ps1` then links the folder into Millennium and assumes the default Steam path.
+
+`npm test` runs the frontend tests and `tests/lua/run.ps1` runs the backend tests. `sh tools/package.sh` packs `quartz-player-count.zip`. Pushing a tag such as `v0.1.0` does the same on GitHub and publishes the release.
 
 ## License
 
